@@ -397,19 +397,51 @@ def main():
         parser.error("The --regions option must be in the format '({A: 1-20, 25, 27}, {A: 54-63, B: 17-46})' Multiple region tuples can be given in a list.")
 
 
+#    try:
+#        # add inner quotes for python backend
+#        if not arguments.chains:
+#            config.CHAINS = None
+#        else:
+#            import re
+#            quoted_input = re.sub(r'(?<!["\'])\b([a-zA-Z0-9_]+)\b(?!["\'])', r'"\1"', arguments.chains)
+#            config.CHAINS = ast.literal_eval(quoted_input)
+#        if config.CHAINS and not all(isinstance(c, list) for c in config.CHAINS):
+#            raise ValueError("Chains should be specified as a list of lists, e.g., '[[A], [B, C]]'.")
+#    except (ValueError, SyntaxError):
+#        parser.error("The --chains option must be in the format '[[A], [B, C]]'.")
+#
+# The code currently checks that the supplied groups are lists,
+# but it doesn’t require exactly two groups. Later, PLIP accesses config.CHAINS[1],
+# so an input such as [[A]] can cause an IndexError during analysis.
     try:
-        # add inner quotes for python backend
-        if not arguments.chains:
+        if arguments.chains is None:
             config.CHAINS = None
         else:
             import re
-            quoted_input = re.sub(r'(?<!["\'])\b([a-zA-Z0-9_]+)\b(?!["\'])', r'"\1"', arguments.chains)
-            config.CHAINS = ast.literal_eval(quoted_input)
-        if config.CHAINS and not all(isinstance(c, list) for c in config.CHAINS):
-            raise ValueError("Chains should be specified as a list of lists, e.g., '[[A], [B, C]]'.")
+
+            # Add quotes around unquoted chain identifiers.
+            quoted_input = re.sub(
+                r'(?<!["\'])\b([a-zA-Z0-9_]+)\b(?!["\'])',
+                r'"\1"',
+                arguments.chains,
+            )
+            chains = ast.literal_eval(quoted_input)
+
+            if (
+                not isinstance(chains, list)
+                or len(chains) != 2
+                or not all(isinstance(group, list) for group in chains)
+                or not all(
+                    isinstance(chain, str) and chain
+                    for group in chains
+                    for chain in group
+                )
+            ):
+                raise ValueError("Expected two lists of chain identifiers.")
+
+            config.CHAINS = chains
     except (ValueError, SyntaxError):
         parser.error("The --chains option must be in the format '[[A], [B, C]]'.")
-
 
     # Make sure we have pymol with --pics and --pymol
     if config.PICS or config.PYMOL:
