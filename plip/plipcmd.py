@@ -195,8 +195,13 @@ def run_analysis(inputstructs, inputpdbids):
                     else:
                         inputstruct = bytes(inputstruct, 'utf8').decode('unicode_escape')
             else:
-                if os.path.getsize(inputstruct) == 0:
-                    logger.error('empty PDB file')
+                try:
+                    file_size = os.path.getsize(inputstruct)
+                except OSError as exc:
+                    logger.error('cannot access PDB file %s: %s', inputstruct, exc)
+                    sys.exit(1)
+                if file_size == 0:
+                    logger.error('empty PDB file: %s', inputstruct)
                     sys.exit(1)
             process_pdb(inputstruct, config.OUTPATH, as_string=read_from_stdin, batch_idx=batch_idx)
     else:  # Try to fetch the current PDB structure(s) directly from the RCBS server
