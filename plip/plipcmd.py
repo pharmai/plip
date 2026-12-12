@@ -62,6 +62,8 @@ def parse_report_filename(parser, name_config):
             logger.warning(f"Report will be written to {config.OUTPATH}")
         base_extensions = name_config.split(".")
         name_config = base_extensions[0]  # remove all file extensions
+        if not name_config:
+            parser.error("Report name must have a non-empty prefix.")
 
         if len(base_extensions) > 1:  # Print a warning when improper file extensions were given.
             first_ext_invalid = base_extensions[1] not in ["xml", "txt"]
