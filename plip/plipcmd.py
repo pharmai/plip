@@ -13,6 +13,7 @@ import sys
 import ast
 from argparse import ArgumentParser
 from collections import namedtuple
+import math
 
 from plip.basic import config, logger
 
@@ -32,11 +33,22 @@ description = f"The Protein-Ligand Interaction Profiler (PLIP) Version {__versio
               f"{config.__citation_information__} " \
               f"Supported and maintained by: {config.__maintainer__}"
 
+def positive_integer(value):
+    """Parse a positive integer for a command-line option."""
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a positive integer") from exc
+
+    if number <= 0:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
 
 def threshold_limiter(aparser, arg):
     arg = float(arg)
-    if arg <= 0:
-        aparser.error("All thresholds have to be values larger than zero.")
+    if not math.isfinite(arg) or arg <= 0:
+        aparser.error("All thresholds must be finite values larger than zero.")
     return arg
 
 
@@ -233,7 +245,7 @@ def main():
     parser.add_argument("--maxthreads", dest="maxthreads", default=multiprocessing.cpu_count(),
                         help="Set maximum number of main threads (number of binding sites processed simultaneously)."
                              "If not set, PLIP uses all available CPUs if possible.",
-                        type=int)
+                        type=positive_integer)
     parser.add_argument("--breakcomposite", dest="breakcomposite", default=False,
                         help="Don't combine ligand fragments with covalent bonds but treat them as single ligands for the analysis.",
                         action="store_true")
@@ -263,7 +275,7 @@ def main():
     parser.add_argument("--nohydro", dest="nohydro", default=False,
                         help="Do not add polar hydrogens in case your structure already contains hydrogens.",
                         action="store_true")
-    parser.add_argument("--model", dest="model", default=1, type=int,
+    parser.add_argument("--model", dest="model", default=1, type=positive_integer,
                         help="Model number to be used for multi-model structures.")
     # Optional threshold arguments, not shown in help
     thr = namedtuple('threshold', 'name type')
