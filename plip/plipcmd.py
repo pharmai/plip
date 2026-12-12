@@ -14,6 +14,7 @@ import ast
 from argparse import ArgumentParser
 from collections import namedtuple
 import math
+import re
 
 from plip.basic import config, logger
 
@@ -348,25 +349,31 @@ def main():
     config.MODEL = arguments.model
 
     def expand_ranges(residue_ranges):
-        """
-        Takes '1-3, 5, 7' -> [1, 2, 3, 5, 7]
-        """
-        parts = [p.strip() for p in residue_ranges.split(',')]
+        """Expand a string such as '1-3, 5' into [1, 2, 3, 5]."""
+        if not isinstance(residue_ranges, str):
+            raise ValueError("Residue numbers must be a string.")
+
         res_list = []
-        for p in parts:
-            if '-' in p:
-                start, end = p.split('-')
-                res_list.extend(range(int(start), int(end) + 1))
+        for part in residue_ranges.split(","):
+            part = part.strip()
+            if not re.fullmatch(r"[0-9]+(?:\s*-\s*[0-9]+)?", part):
+                raise ValueError("Invalid residue number or range.")
+
+            if "-" in part:
+                start, end = (int(value) for value in part.split("-"))
+                if start > end:
+                    raise ValueError("Residue range is reversed.")
+                res_list.extend(range(start, end + 1))
             else:
-                res_list.append(int(p))
+                res_list.append(int(part))
+
         return res_list
 
     try:
         # add inner quotes for Python backend and expand residue ranges to lists of residue numbers.
-        if not arguments.regions:
+        if arguments.regions is None:
             config.REGIONS = None
         else:
-            import re
             # add quotes around keys (chain IDs)
             quoted = re.sub(pattern=r'([{,]\s*)([a-zA-Z0-9_]+)\s*:', repl=r'\1"\2":', string=arguments.regions)
             # add quotes around values (residue numbers)
@@ -377,11 +384,25 @@ def main():
             if not isinstance(config.REGIONS, list):
                 # embed single tuple in a list to give the regions config a consistent data structure
                 config.REGIONS = [config.REGIONS]
-            if not all(isinstance(lig_rec, tuple) for lig_rec in config.REGIONS) or any(
-                    len(lig_rec) > 2 for lig_rec in config.REGIONS) or not all(
-                    isinstance(reg, dict) for lig_rec in config.REGIONS for reg in lig_rec):
+            if (
+                not config.REGIONS
+                or not all(
+                    isinstance(lig_rec, tuple)
+                    and 1 <= len(lig_rec) <= 2
+                    and all(isinstance(reg, dict) for reg in lig_rec)
+                    and bool(lig_rec[0])
+                    and all(
+                        isinstance(chain, str) and chain
+                        for reg in lig_rec
+                        for chain in reg
+                    )
+                    for lig_rec in config.REGIONS
+                )
+            ):
                 raise ValueError(
-                    "Regions must be specified by tuples of one or two dictionaries (ligand, receptor)")
+                    "Regions must contain a ligand dictionary and an "
+                    "optional receptor dictionary."
+                )
             config.REGIONS = [
                 tuple(
                     {chain: expand_ranges(residues) for chain, residues in dct.items()}
@@ -402,7 +423,6 @@ def main():
 #        if not arguments.chains:
 #            config.CHAINS = None
 #        else:
-#            import re
 #            quoted_input = re.sub(r'(?<!["\'])\b([a-zA-Z0-9_]+)\b(?!["\'])', r'"\1"', arguments.chains)
 #            config.CHAINS = ast.literal_eval(quoted_input)
 #        if config.CHAINS and not all(isinstance(c, list) for c in config.CHAINS):
@@ -417,8 +437,6 @@ def main():
         if arguments.chains is None:
             config.CHAINS = None
         else:
-            import re
-
             # Add quotes around unquoted chain identifiers.
             quoted_input = re.sub(
                 r'(?<!["\'])\b([a-zA-Z0-9_]+)\b(?!["\'])',
