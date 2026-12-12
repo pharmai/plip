@@ -186,6 +186,24 @@ def run_analysis(inputstructs, inputpdbids):
     if inputstructs is not None:  # Process PDB file(s)
         num_structures = len(inputstructs)
         inputstructs = remove_duplicates(inputstructs)
+        # Default report names use the input basename. Reject collisions
+        # before processing any structures.
+        if (config.XML or config.TXT) and not config.STDOUT and config.OUTPUTFILENAME is None:
+            report_names = set()
+            for inputstruct in inputstructs:
+                if inputstruct == "-":
+                    continue  # The stdin report name is determined later.
+                name = os.path.splitext(os.path.basename(inputstruct))[0]
+                report_name = os.path.normcase(name + "_report")
+                if report_name in report_names:
+                    logger.error(
+                        "duplicate default report name for input: %s; "
+                        "use --name to choose a batch report prefix",
+                        inputstruct,
+                    )
+                    sys.exit(1)
+                report_names.add(report_name)
+
         for idx, inputstruct in enumerate(inputstructs):
             read_from_stdin = inputstruct == '-'
             batch_idx = idx if num_structures > 1 else None
