@@ -53,8 +53,8 @@ def parse_report_filename(parser, name_config):
         if len(base_extensions) > 1:  # Print a warning when improper file extensions were given.
             first_ext_invalid = base_extensions[1] not in ["xml", "txt"]
             non_compressed_warning = not config.COMPRESS and (len(base_extensions) > 2 or first_ext_invalid)
-            compressed_warning = len(base_extensions) == 2 or (len(base_extensions) >= 3 and (
-                        len(base_extensions) > 3 or (first_ext_invalid or base_extensions[2] != "gz")))
+            compressed_warning = config.COMPRESS and (len(base_extensions) == 2 or (len(base_extensions) >= 3 and (
+                        len(base_extensions) > 3 or (first_ext_invalid or base_extensions[2] != "gz"))))
             if non_compressed_warning or compressed_warning:
                 logger.warning("Improper report filename extension(s) will be replaced.")
     return name_config
@@ -76,7 +76,7 @@ def process_pdb(pdbfile, outpath, as_string=False, batch_idx=None):
 
     create_folder_if_not_exists(outpath)
 
-    config.MAXTHREADS = min(config.MAXTHREADS, len(mol.interaction_sets))
+    maxthreads = min(config.MAXTHREADS, len(mol.interaction_sets))
 
     ######################################
     # PyMOL Visualization (parallelized) #
@@ -86,10 +86,10 @@ def process_pdb(pdbfile, outpath, as_string=False, batch_idx=None):
         from plip.visualization.visualize import visualize_in_pymol
         complexes = [VisualizerData(mol, site) for site in sorted(mol.interaction_sets)
                      if not len(mol.interaction_sets[site].interacting_res) == 0]
-        if config.MAXTHREADS > 1:
-            logger.info(f'generating visualizations in parallel on {config.MAXTHREADS} cores')
+        if maxthreads > 1:
+            logger.info(f'generating visualizations in parallel on {maxthreads} cores')
             parfn = parallel_fn(visualize_in_pymol)
-            parfn(complexes, processes=config.MAXTHREADS)
+            parfn(complexes, processes=maxthreads)
         else:
             [visualize_in_pymol(plcomplex) for plcomplex in complexes]
 
@@ -133,7 +133,7 @@ def download_structure(inputpdbid):
 def remove_duplicates(slist):
     """Checks input lists for duplicates and returns
     a list with unique entries"""
-    unique = list(set(slist))
+    unique = list(dict.fromkeys(slist))
     difference = len(slist) - len(unique)
     if difference == 1:
         logger.info('removed one duplicate entry from input list')
@@ -155,11 +155,11 @@ def run_analysis(inputstructs, inputpdbids):
     if inputstructs is not None:  # Process PDB file(s)
         num_structures = len(inputstructs)
         inputstructs = remove_duplicates(inputstructs)
-        read_from_stdin = False
         for idx, inputstruct in enumerate(inputstructs):
+            read_from_stdin = inputstruct == '-'
+            batch_idx = idx if num_structures > 1 else None
             if inputstruct == '-':  # @expl: when user gives '-' as input, pdb file is read from stdin
                 inputstruct = sys.stdin.read()
-                read_from_stdin = True
                 if config.RAWSTRING:
                     if sys.version_info < (3,):
                         inputstruct = bytes(inputstruct).decode('unicode_escape')  # @expl: in Python2, the bytes object is just a string.
@@ -169,8 +169,6 @@ def run_analysis(inputstructs, inputpdbids):
                 if os.path.getsize(inputstruct) == 0:
                     logger.error('empty PDB file')
                     sys.exit(1)
-                if num_structures > 1:
-                    batch_idx = idx
             process_pdb(inputstruct, config.OUTPATH, as_string=read_from_stdin, batch_idx=batch_idx)
     else:  # Try to fetch the current PDB structure(s) directly from the RCBS server
         num_pdbids = len(inputpdbids)
