@@ -19,7 +19,7 @@ from plip.basic import config, logger
 logger = logger.get_logger()
 
 from plip.basic.config import __version__
-from plip.basic.parallel import parallel_fn
+from plip.basic.parallel import parallel_fn, run_with_config
 from plip.basic.remote import VisualizerData
 from plip.exchange.report import StructureReport
 from plip.exchange.webservices import fetch_pdb
@@ -86,10 +86,26 @@ def process_pdb(pdbfile, outpath, as_string=False, batch_idx=None):
         from plip.visualization.visualize import visualize_in_pymol
         complexes = [VisualizerData(mol, site) for site in sorted(mol.interaction_sets)
                      if not len(mol.interaction_sets[site].interacting_res) == 0]
+#        if maxthreads > 1:
+#            logger.info(f'generating visualizations in parallel on {maxthreads} cores')
+#            parfn = parallel_fn(visualize_in_pymol)
+#            parfn(complexes, processes=maxthreads)
         if maxthreads > 1:
             logger.info(f'generating visualizations in parallel on {maxthreads} cores')
-            parfn = parallel_fn(visualize_in_pymol)
-            parfn(complexes, processes=maxthreads)
+            config_names = (
+                "PEPTIDES", "CHAINS", "REGIONS", "INTRA",
+                "VERBOSE", "SILENT", "MODEL", "DNARECEPTOR",
+                "PYMOL", "PICS", "OUTPATH",
+            )
+            config_values = {name: getattr(config, name) for name in config_names}
+
+            parfn = parallel_fn(run_with_config)
+            parfn(
+                complexes,
+                processes=maxthreads,
+                function=visualize_in_pymol,
+                config_values=config_values,
+            )
         else:
             [visualize_in_pymol(plcomplex) for plcomplex in complexes]
 
