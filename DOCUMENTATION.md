@@ -360,7 +360,7 @@ water_bridge | dist_a-w | Distance between the acceptor and interacting atom fro
 water_bridge | dist_d-w | Distance between the donor and water interacting atom from water |
 water_bridge | water_angle | Angle at the interacting water atoms
 water_bridge | water_idx | Atom ID of the water oxygen atom |
-halogen_bond | acc_angle | Angle at the aceptor |
+halogen_bond | acc_angle | Angle at the acceptor |
 salt_bridge | protispos | Does the protein carry the positive charge? |
 salt_bridge, pi_cation_interaction | lig_group | Functional group in the ligand |
 salt_bridge, pi_stack | lig_idx_list | List of atom IDs from the functional group in the ligand |
