@@ -1,38 +1,36 @@
 [build-system]
-build-backend = "setuptools.build_meta"
 requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "plip"
-license = "GPL-2.0-only"
 dynamic = ["version"]
 description = "PLIP - Fully automated protein-ligand interaction profiler"
 readme = "README.md"
 requires-python = ">=3.10"
+license = "GPL-2.0-only"
 
 authors = [
-    {name = "PharmAI GmbH", email = "hello@pharm.ai"}
+    { name = "PharmAI GmbH", email = "hello@pharm.ai" },
 ]
 maintainers = [
-    {name = "PharmAI GmbH", email = "hello@pharm.ai"}
+    { name = "PharmAI GmbH", email = "hello@pharm.ai" },
 ]
 
-keywords = ["bioinformatics", "protein-ligand", "interactions", "molecular-modeling"]
+keywords = [
+    "bioinformatics",
+    "protein-ligand",
+    "interactions",
+    "molecular-modeling",
+]
 
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
     "Natural Language :: English",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.6",
-    "Programming Language :: Python :: 3.7",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
-    "Topic :: Scientific/Engineering :: Bio-Informatics"
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
 ]
 
 dependencies = [
@@ -49,7 +47,8 @@ Repository = "https://github.com/pharmai/plip"
 plip = "plip.plipcmd:main"
 
 [tool.setuptools.packages.find]
-include = ["plip*"]
+include = ["plip", "plip.*"]
 
 [tool.setuptools.dynamic]
-version = {attr = "plip.basic.config.__version__"}
+version = { attr = "plip.basic.config.__version__" }
+

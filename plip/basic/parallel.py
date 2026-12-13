@@ -63,3 +63,16 @@ def parallel_fn(f: Callable[..., R]) -> Callable[..., object]:
         return cleaned
 
     return partial(simple_parallel, f)
+
+def run_with_config(arg, function, config_values):
+    """Run a worker function with the supplied PLIP configuration."""
+    from plip.basic import config
+
+    previous = {name: getattr(config, name) for name in config_values}
+    try:
+        for name, value in config_values.items():
+            setattr(config, name, value)
+        return function(arg)
+    finally:
+        for name, value in previous.items():
+            setattr(config, name, value)
