@@ -233,8 +233,12 @@ class PyMOLVisualizer:
                 cmd.select('HBondAccept-P', 'HBondAccept-P or (id %i & %s)' % (bridge.acc_id, self.protname))
                 cmd.select('tmp_don', 'id %i & %s' % (bridge.don_id, self.ligname))
                 cmd.select('tmp_acc', 'id %i & %s' % (bridge.acc_id, self.protname))
-            cmd.select('Water', 'Water or (id %i & resn HOH)' % bridge.water_id)
-            cmd.select('tmp_water', 'id %i & resn HOH' % bridge.water_id)
+            if self.plcomplex.is_direct_cif:
+                water_selection = 'id %i & %s' % (bridge.water_id, self.protname)
+            else:
+                water_selection = 'id %i & resn HOH' % bridge.water_id
+            cmd.select('Water', 'Water or (%s)' % water_selection)
+            cmd.select('tmp_water', water_selection)
             cmd.distance('WaterBridges', 'tmp_acc', 'tmp_water')
             cmd.distance('WaterBridges', 'tmp_don', 'tmp_water')
         if self.object_exists('WaterBridges'):
@@ -247,12 +251,30 @@ class PyMOLVisualizer:
         """Visualize metal coordination."""
         metal_complexes = self.plcomplex.metal_complexes
         if not len(metal_complexes) == 0:
-            self.select_by_ids('Metal-M', self.metal_ids)
+            restrict = self.protname if self.plcomplex.is_direct_cif else None
+            self.select_by_ids('Metal-M', self.metal_ids, restrict=restrict)
             for metal_complex in metal_complexes:
-                cmd.select('tmp_m', 'id %i' % metal_complex.metal_id)
-                cmd.select('tmp_t', 'id %i' % metal_complex.target_id)
+                if self.plcomplex.is_direct_cif:
+                    cmd.select(
+                        'tmp_m',
+                        'id %i & %s' % (metal_complex.metal_id, self.protname),
+                    )
+                    cmd.select(
+                        'tmp_t',
+                        'id %i & %s' % (metal_complex.target_id, self.protname),
+                    )
+                else:
+                    cmd.select('tmp_m', 'id %i' % metal_complex.metal_id)
+                    cmd.select('tmp_t', 'id %i' % metal_complex.target_id)
                 if metal_complex.location == 'water':
-                    cmd.select('Metal-W', 'Metal-W or id %s' % metal_complex.target_id)
+                    if self.plcomplex.is_direct_cif:
+                        cmd.select(
+                            'Metal-W',
+                            'Metal-W or (id %s & %s)' %
+                            (metal_complex.target_id, self.protname),
+                        )
+                    else:
+                        cmd.select('Metal-W', 'Metal-W or id %s' % metal_complex.target_id)
                 if metal_complex.location.startswith('protein'):
                     cmd.select('tmp_t', 'tmp_t & %s' % self.protname)
                     cmd.select('Metal-P', 'Metal-P or (id %s & %s)' % (metal_complex.target_id, self.protname))
@@ -271,12 +293,22 @@ class PyMOLVisualizer:
     def selections_cleanup(self):
         """Cleans up non-used selections"""
 
+        restrict = self.ligname if self.plcomplex.is_direct_cif else None
         if not len(self.plcomplex.unpaired_hba_idx) == 0:
-            self.select_by_ids('Unpaired-HBA', self.plcomplex.unpaired_hba_idx, selection_exists=True)
+            self.select_by_ids(
+                'Unpaired-HBA', self.plcomplex.unpaired_hba_idx,
+                selection_exists=True, restrict=restrict,
+            )
         if not len(self.plcomplex.unpaired_hbd_idx) == 0:
-            self.select_by_ids('Unpaired-HBD', self.plcomplex.unpaired_hbd_idx, selection_exists=True)
+            self.select_by_ids(
+                'Unpaired-HBD', self.plcomplex.unpaired_hbd_idx,
+                selection_exists=True, restrict=restrict,
+            )
         if not len(self.plcomplex.unpaired_hal_idx) == 0:
-            self.select_by_ids('Unpaired-HAL', self.plcomplex.unpaired_hal_idx, selection_exists=True)
+            self.select_by_ids(
+                'Unpaired-HAL', self.plcomplex.unpaired_hal_idx,
+                selection_exists=True, restrict=restrict,
+            )
 
         selections = cmd.get_names("selections")
         for selection in selections:
@@ -374,11 +406,19 @@ class PyMOLVisualizer:
             trim = f'magick {newfile} -trim -bordercolor White -border 20x20 {newfile}'  # Trim the image
             os.system(trim)
             # Get the width of the new image
-            getwidth = f'magick {newfile} -ping -format "%w" info:'
-            w = int(subprocess.run(getwidth, capture_output=True, text=True).stdout)
+            #getwidth = f'magick {newfile} -ping -format "%w" info:'
+            #w = int(subprocess.run(getwidth, capture_output=True, text=True).stdout)
+            w = int(subprocess.run(
+                ['magick', newfile, '-ping', '-format', '%w', 'info:'],
+                capture_output=True, text=True, check=True,
+            ).stdout) 
             # Get the hight of the new image
-            getheight = f'magick {newfile} -ping -format "%h" info:'
-            h = int(subprocess.run(getheight, capture_output=True, text=True).stdout)
+            #getheight = f'magick {newfile} -ping -format "%h" info:'
+            #h = int(subprocess.run(getheight, capture_output=True, text=True).stdout)
+            h = int(subprocess.run(
+                ['magick', newfile, '-ping', '-format', '%h', 'info:'],
+                capture_output=True, text=True, check=True,
+            ).stdout)
             # Set quadratic ratio
             if w > h:
                 newr= f'{w}x{w}'
