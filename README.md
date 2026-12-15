@@ -140,9 +140,16 @@ Important limitations:
 - Models, alternate locations, insertion codes, modified residues and
   explicit structural links are not independently validated. The default
   model setting does not guarantee a single-model input.
-- Only the default small-molecule ligand mode is supported. Non-default
-  model selection intra-chain, chain, region, alternate-location,
-  DNA-receptor and keep-modified-residue modes are rejected.
+- Default small-molecule and experimental peptide-chain modes are
+  supported. For example, use `--peptides B` to select chain B; verify
+  the extracted chain and residues. Non-default model selection,
+  intra-chain, chain, region, alternate-location, DNA-receptor and
+  keep-modified-residue modes are rejected.
+- Open Babel's direct mmCIF residue properties can cause PLIP to include
+  backbone atoms in charged side-chain groups. This can affect salt bridges
+  and related interaction filtering, side-chain labels, and potentially
+  metal-binding classifications in both small-molecule and peptide analyses.
+  Inspect important interactions independently.
 - By default, PLIP assigns typical implicit hydrogens and adds polar
   hydrogens. Direct mmCIF inputs containing explicit hydrogens are rejected
   unless `--nohydro` is used. With `--nohydro`, ensure the input hydrogens
