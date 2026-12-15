@@ -119,6 +119,46 @@ $ plip -i 1vsn -yv
 $ pymol 1VSN_NFT_A_283.pse
 ```
 
+#### Experimental direct mmCIF input
+
+PLIP can analyze a local `.cif` or `.mmcif` file directly with Open Babel,
+without first converting it to PDB:
+
+    plip -f structure.cif -x -t -o results/
+
+Add `-y` for a PyMOL session or `-p` for a PNG image. Both require PyMOL.
+ImageMagick's `magick` executable is optional; without it, PNG images are
+not cropped or resized.
+
+**Direct mmCIF support is experimental. Validate the input structure,
+chemistry and results before using them for scientific conclusions.**
+
+Important limitations:
+
+- Atom indices and residue/chain identifiers in results are Open Babel
+  identifiers and may differ from those in the original CIF.
+- Models, alternate locations, insertion codes, modified residues and
+  explicit structural links are not independently validated. The default
+  model setting does not guarantee a single-model input.
+- Only the default small-molecule ligand mode is supported. Non-default
+  model selection intra-chain, chain, region, alternate-location,
+  DNA-receptor and keep-modified-residue modes are rejected.
+- By default, PLIP assigns typical implicit hydrogens and adds polar
+  hydrogens. Direct mmCIF inputs containing explicit hydrogens are rejected
+  unless `--nohydro` is used. With `--nohydro`, ensure the input hydrogens
+  are suitable for the analysis.
+- For visualization, PyMOL loads the CIF separately. PLIP requires a
+  one-to-one atom mapping based on element and coordinates and rejects
+  unsupported alternate locations and multiple PyMOL states. This mapping
+  does not validate bond perception or interaction chemistry.
+- In a tested environment, a visualization error after PyMOL starts printed
+  a traceback but returned exit status 0. Automated callers should inspect
+  diagnostics and verify requested outputs rather than relying solely on
+  the exit status. A failed run may leave partial files.
+
+The synthetic mmCIF fixture in `plip/test/cif/` is for software tests; it is
+not a chemically validated reference structure.
+
 #### Python Module
 In your terminal, add the PLIP repository to your `PYTHONPATH` variable. For our example, we also download a PDB file for testing.
 ```bash
@@ -196,7 +236,7 @@ Due to the non-deterministic nature on how hydrogen atoms can be added to the in
 
 > How does PLIP handle NMR structures?
 >
-By default PLIP uses the first model it sees in a PDB file. You can change this behavior with the flag `--model`.
+By default PLIP uses the first model it sees in a PDB file. You can change this behavior with the flag `--model`. The experimental direct mmCIF path does not support model selection or independently validate that the input contains a single model.
 
 ## Installing OpenBabel
 As many users encounter problems with installing the required OpenBabel tools, we want to provide some help here. However, we cannot offer technical support. Comprehensive information about the installation of OpenBabel for Windows, Linux, and macOS can be found in the [OpenBabel wiki](http://openbabel.org/wiki/Category:Installation) and the [OpenBabel Docs](https://open-babel.readthedocs.io/en/latest/Installation/install.html).
