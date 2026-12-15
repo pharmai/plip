@@ -1298,12 +1298,17 @@ class Ligand(Mol):
         self.water = []
         data = namedtuple('water', 'oxy oxy_orig_idx')
         for hoh in ligand.water:
-            oxy = None
-            for at in pybel.ob.OBResidueAtomIter(hoh):
-                if at.GetAtomicNum() == 8 and at.GetIdx() not in self.altconf:
-                    oxy = pybel.Atom(at)
-            # There are some cases where there is no oxygen in a water residue, ignore those
-            if not set([at.GetAtomicNum() for at in pybel.ob.OBResidueAtomIter(hoh)]) == {1} and oxy is not None:
+            oxygens = [
+                pybel.Atom(at)
+                for at in pybel.ob.OBResidueAtomIter(hoh)
+                if at.GetAtomicNum() == 8 and at.GetIdx() not in self.altconf
+            ]
+
+            if cclass.filetype != 'mcif':
+                # Preserve the existing PDB behavior: use the last oxygen.
+                oxygens = oxygens[-1:]
+
+            for oxy in oxygens:
                 if euclidean3d(self.centroid, oxy.coords) < self.max_dist_to_center + config.BS_DIST:
                     oxy_orig_idx = self.Mapper.mapid(oxy.idx, mtype='protein')
                     self.water.append(data(oxy=oxy, oxy_orig_idx=oxy_orig_idx))
@@ -1623,8 +1628,7 @@ class PDBComplex:
             )
 
         if (
-            config.PEPTIDES
-            or config.INTRA is not None
+            config.INTRA is not None
             or config.CHAINS is not None
             or config.REGIONS is not None
             or config.ALTLOC
@@ -1632,8 +1636,8 @@ class PDBComplex:
             or config.KEEPMOD
         ):
             raise ValueError(
-                "Direct mmCIF loading currently supports only the default "
-                "small-molecule ligand mode"
+                "Direct mmCIF loading currently supports only default "
+                "small-molecule and experimental peptide-chain modes"
             )
 
         cifpath = os.fsdecode(cifpath)

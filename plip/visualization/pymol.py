@@ -365,6 +365,7 @@ class PyMOLVisualizer:
         cmd.save("/".join([outfolder, "%s.pse" % filename]))
 
     @staticmethod
+
     def png_workaround(filepath, width=1200, height=800):
         """Workaround for (a) severe bug(s) in PyMOL preventing ray-traced images to be produced in command-line mode.
         Use this function in case neither cmd.ray() or cmd.png() work.
@@ -394,40 +395,63 @@ class PyMOLVisualizer:
                 os.remove(newfile)
         os.rename(originalfile, newfile)  # Remove frame number in filename
 
-        #  Check if imagemagick is available and crop + resize the images
-        if subprocess.call("magick -version", shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE) == 0:
-            attempts, ecode = 0, 1
-            # Check if file is truncated and wait if that's the case
-            while ecode != 0 and attempts <= 10:
-                ecode = subprocess.call(['magick', newfile, os.devnull], stdout=open(os.devnull, 'w'),
-                                        stderr=subprocess.STDOUT)
-                sleep(0.1)
-                attempts += 1
-            trim = f'magick {newfile} -trim -bordercolor White -border 20x20 {newfile}'  # Trim the image
-            os.system(trim)
-            # Get the width of the new image
-            #getwidth = f'magick {newfile} -ping -format "%w" info:'
-            #w = int(subprocess.run(getwidth, capture_output=True, text=True).stdout)
-            w = int(subprocess.run(
-                ['magick', newfile, '-ping', '-format', '%w', 'info:'],
-                capture_output=True, text=True, check=True,
-            ).stdout) 
-            # Get the hight of the new image
-            #getheight = f'magick {newfile} -ping -format "%h" info:'
-            #h = int(subprocess.run(getheight, capture_output=True, text=True).stdout)
-            h = int(subprocess.run(
-                ['magick', newfile, '-ping', '-format', '%h', 'info:'],
-                capture_output=True, text=True, check=True,
-            ).stdout)
-            # Set quadratic ratio
-            if w > h:
-                newr= f'{w}x{w}'
-            else:
-                newr= f'{h}x{h}'
-            quadratic = f'magick {newfile} -gravity center -extent {newr} {newfile}'  # Fill with whitespace
-            os.system(quadratic)
+        # ImageMagick is optional. Without it, retain the original PNG.
+        try:
+            version = subprocess.run(
+                ['magick', '-version'],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            magick_available = version.returncode == 0
+        except FileNotFoundError:
+            magick_available = False
+
+        if not magick_available:
+            sys.stderr.write(
+                'ImageMagick not available. Images will not be '
+                'resized or cropped.\n'
+            )
+            return
+
+        # Wait for the rendered PNG to become readable.
+        for _ in range(11):
+            result = subprocess.run(
+                ['magick', newfile, os.devnull],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            if result.returncode == 0:
+                break
+            sleep(0.1)
         else:
-            sys.stderr.write('Imagemagick not available. Images will not be resized or cropped.')
+            raise RuntimeError(
+                f'ImageMagick could not read the rendered PNG: {newfile}'
+            )
+
+        # Pass the path as one argument: no shell expansion or splitting.
+        subprocess.run(
+            ['magick', newfile, '-trim', '-bordercolor', 'White',
+             '-border', '20x20', newfile],
+            check=True,
+        )
+
+        w = int(subprocess.run(
+            ['magick', newfile, '-ping', '-format', '%w', 'info:'],
+            capture_output=True, text=True, check=True,
+        ).stdout)
+        h = int(subprocess.run(
+            ['magick', newfile, '-ping', '-format', '%h', 'info:'],
+            capture_output=True, text=True, check=True,
+        ).stdout)
+
+        side = max(w, h)
+        subprocess.run(
+            ['magick', newfile, '-gravity', 'center',
+             '-extent', f'{side}x{side}', newfile],
+            check=True,
+        )
 
     def save_picture(self, outfolder, filename):
         """Saves a picture"""
