@@ -1,6 +1,5 @@
 """Tests for direct CIF to PyMOL atom mapping and visualization."""
 
-import os
 import subprocess
 import sys
 import tempfile
@@ -64,11 +63,8 @@ class TestCifAtomMapping(unittest.TestCase):
 @unittest.skipIf(pymol is None, "PyMOL is not installed")
 class TestCifVisualizationIntegration(unittest.TestCase):
     def test_cli_creates_session_with_ligand_and_hbonds(self):
-        value = os.environ.get("PLIP_COMPLEX_CIF")
-        if not value:
-            self.skipTest("Set PLIP_COMPLEX_CIF to the local model.cif")
 
-        cif = Path(value).resolve()
+        cif = Path(__file__).resolve().parent / "cif" / "plip-synthetic.cif"
         self.assertTrue(cif.is_file(), f"Fixture not found: {cif}")
 
         with tempfile.TemporaryDirectory(prefix="plip_cif_pymol_") as tmp:
@@ -100,10 +96,10 @@ class TestCifVisualizationIntegration(unittest.TestCase):
             cmd.reinitialize()
             cmd.load(str(sessions[0]))
 
-            self.assertEqual(cmd.count_atoms("Ligand_LIG_AH"), 44)
+            self.assertEqual(cmd.count_atoms("Ligand_QZX"), 7)
             self.assertIn("HBonds", cmd.get_names("objects"))
-            self.assertGreater(cmd.count_atoms("HBondDonor-P"), 0)
-            self.assertGreater(cmd.count_atoms("HBondAccept-L"), 0)
+            self.assertGreater(cmd.count_atoms("HBondDonor-L"), 0)
+            self.assertGreater(cmd.count_atoms("HBondAccept-P"), 0)
 
 if __name__ == "__main__":
     unittest.main()

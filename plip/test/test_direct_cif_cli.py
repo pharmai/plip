@@ -1,6 +1,5 @@
 """Tests for direct Open Babel CIF CLI and report integration."""
 
-import os
 import subprocess
 import sys
 import tempfile
@@ -72,10 +71,7 @@ class TestDirectCifDispatch(unittest.TestCase):
 
 class TestDirectCifReports(unittest.TestCase):
     def test_cli_writes_labeled_reports(self):
-        value = os.environ.get("PLIP_COMPLEX_CIF")
-        if not value:
-            self.skipTest("Set PLIP_COMPLEX_CIF to the local model.cif")
-        cif = Path(value).resolve()
+        cif = Path(__file__).resolve().parent / "cif" / "plip-synthetic.cif"
         self.assertTrue(cif.is_file(), f"Fixture not found: {cif}")
 
         with tempfile.TemporaryDirectory(prefix="plip_cif_cli_") as tmp:
@@ -113,7 +109,7 @@ class TestDirectCifReports(unittest.TestCase):
             sites = root.findall("bindingsite")
             self.assertTrue(sites, "No binding sites in report")
             self.assertEqual(
-                sites[0].findtext("identifiers/hetid"), "LIG_AH"
+                sites[0].findtext("identifiers/hetid"), "QZX"
             )
             self.assertIsNotNone(
                 sites[0].find("mappings/smiles_to_openbabel")
