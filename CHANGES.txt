@@ -1,13 +1,14 @@
 Changelog
 ---------
 # 3.0.2
-* Require Python 3.10+, update packaging.
+* Require Python 3.10+, update packaging, thanks to @AtharvaTilewale
 * Improve CLI validation, input error handling and batch report naming.
 * Fix configuration propagation for parallel PyMOL visualization.
 * Add type annotations and shared typed records (by @LukasBuschmann).
 * Expand CLI and hydrogen-bond regression tests.
 * Known issues: five literature-validation tests are skipped pending
   review of water-bridge and hydrogen-bond direction discrepancies.
+* Fix typo in the docs thanks to @RyanVarghese14
 
 # 3.0.1
 * remove setup.{py,cfg}, update pyproject.toml, use openbabel 3.2.0
