@@ -12,19 +12,26 @@ import os
 import sys
 import ast
 from argparse import ArgumentParser
-from collections import namedtuple
+from typing import NamedTuple
+import math
+import re
 
 from plip.basic import config, logger
 
 logger = logger.get_logger()
 
 from plip.basic.config import __version__
-from plip.basic.parallel import parallel_fn
+from plip.basic.parallel import parallel_fn, run_with_config
 from plip.basic.remote import VisualizerData
 from plip.exchange.report import StructureReport
 from plip.exchange.webservices import fetch_pdb
 from plip.structure.preparation import create_folder_if_not_exists, extract_pdbid
 from plip.structure.preparation import tilde_expansion, PDBComplex
+
+
+class Threshold(NamedTuple):
+    name: str
+    type: str
 
 description = f"The Protein-Ligand Interaction Profiler (PLIP) Version {__version__} " \
               "is a command-line based tool to analyze interactions in a protein-ligand complex. " \
@@ -32,15 +39,26 @@ description = f"The Protein-Ligand Interaction Profiler (PLIP) Version {__versio
               f"{config.__citation_information__} " \
               f"Supported and maintained by: {config.__maintainer__}"
 
+def positive_integer(value):
+    """Parse a positive integer for a command-line option."""
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a positive integer") from exc
+
+    if number <= 0:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
 
 def threshold_limiter(aparser, arg):
     arg = float(arg)
-    if arg <= 0:
-        aparser.error("All thresholds have to be values larger than zero.")
+    if not math.isfinite(arg) or arg <= 0:
+        aparser.error("All thresholds must be finite values larger than zero.")
     return arg
 
 
-def parse_report_filename(parser, name_config):
+def parse_report_filename(parser: ArgumentParser, name_config: str | None) -> str | None:
     if name_config is not None:
         dir_part, name_config = os.path.split(name_config)
         if not name_config:  # provided filename is a directory.
@@ -49,18 +67,20 @@ def parse_report_filename(parser, name_config):
             logger.warning(f"Report will be written to {config.OUTPATH}")
         base_extensions = name_config.split(".")
         name_config = base_extensions[0]  # remove all file extensions
+        if not name_config:
+            parser.error("Report name must have a non-empty prefix.")
 
         if len(base_extensions) > 1:  # Print a warning when improper file extensions were given.
             first_ext_invalid = base_extensions[1] not in ["xml", "txt"]
             non_compressed_warning = not config.COMPRESS and (len(base_extensions) > 2 or first_ext_invalid)
-            compressed_warning = len(base_extensions) == 2 or (len(base_extensions) >= 3 and (
-                        len(base_extensions) > 3 or (first_ext_invalid or base_extensions[2] != "gz")))
+            compressed_warning = config.COMPRESS and (len(base_extensions) == 2 or (len(base_extensions) >= 3 and (
+                        len(base_extensions) > 3 or (first_ext_invalid or base_extensions[2] != "gz"))))
             if non_compressed_warning or compressed_warning:
                 logger.warning("Improper report filename extension(s) will be replaced.")
     return name_config
 
 
-def process_pdb(pdbfile, outpath, as_string=False, batch_idx=None):
+def process_pdb(pdbfile: str, outpath: str, as_string: bool = False, batch_idx: int | None = None) -> None:
     """Analysis of a single PDB file with optional chain filtering."""
     if not as_string:
         pdb_file_name = pdbfile.split('/')[-1]
@@ -76,7 +96,7 @@ def process_pdb(pdbfile, outpath, as_string=False, batch_idx=None):
 
     create_folder_if_not_exists(outpath)
 
-    config.MAXTHREADS = min(config.MAXTHREADS, len(mol.interaction_sets))
+    maxthreads = min(config.MAXTHREADS, len(mol.interaction_sets))
 
     ######################################
     # PyMOL Visualization (parallelized) #
@@ -86,10 +106,26 @@ def process_pdb(pdbfile, outpath, as_string=False, batch_idx=None):
         from plip.visualization.visualize import visualize_in_pymol
         complexes = [VisualizerData(mol, site) for site in sorted(mol.interaction_sets)
                      if not len(mol.interaction_sets[site].interacting_res) == 0]
-        if config.MAXTHREADS > 1:
-            logger.info(f'generating visualizations in parallel on {config.MAXTHREADS} cores')
-            parfn = parallel_fn(visualize_in_pymol)
-            parfn(complexes, processes=config.MAXTHREADS)
+#        if maxthreads > 1:
+#            logger.info(f'generating visualizations in parallel on {maxthreads} cores')
+#            parfn = parallel_fn(visualize_in_pymol)
+#            parfn(complexes, processes=maxthreads)
+        if maxthreads > 1:
+            logger.info(f'generating visualizations in parallel on {maxthreads} cores')
+            config_names = (
+                "PEPTIDES", "CHAINS", "REGIONS", "INTRA",
+                "VERBOSE", "SILENT", "MODEL", "DNARECEPTOR",
+                "PYMOL", "PICS", "OUTPATH",
+            )
+            config_values = {name: getattr(config, name) for name in config_names}
+
+            parfn = parallel_fn(run_with_config)
+            parfn(
+                complexes,
+                processes=maxthreads,
+                function=visualize_in_pymol,
+                config_values=config_values,
+            )
         else:
             [visualize_in_pymol(plcomplex) for plcomplex in complexes]
 
@@ -109,7 +145,7 @@ def process_pdb(pdbfile, outpath, as_string=False, batch_idx=None):
             streport.write_txt(as_string=config.STDOUT)
 
 
-def download_structure(inputpdbid):
+def download_structure(inputpdbid: str) -> tuple[str, str]:
     """Given a PDB ID, downloads the corresponding PDB structure.
     Checks for validity of ID and handles error while downloading.
     Returns the path of the downloaded file."""
@@ -130,10 +166,10 @@ def download_structure(inputpdbid):
         sys.exit(1)
 
 
-def remove_duplicates(slist):
+def remove_duplicates(slist: list[str]) -> list[str]:
     """Checks input lists for duplicates and returns
     a list with unique entries"""
-    unique = list(set(slist))
+    unique = list(dict.fromkeys(slist))
     difference = len(slist) - len(unique)
     if difference == 1:
         logger.info('removed one duplicate entry from input list')
@@ -142,7 +178,7 @@ def remove_duplicates(slist):
     return unique
 
 
-def run_analysis(inputstructs, inputpdbids):
+def run_analysis(inputstructs: list[str] | None, inputpdbids: list[str] | None) -> None:
     """Main function. Calls functions for processing, report generation and visualization."""
     pdbid, pdbpath = None, None
     batch_idx = None
@@ -155,22 +191,43 @@ def run_analysis(inputstructs, inputpdbids):
     if inputstructs is not None:  # Process PDB file(s)
         num_structures = len(inputstructs)
         inputstructs = remove_duplicates(inputstructs)
-        read_from_stdin = False
+        # Default report names use the input basename. Reject collisions
+        # before processing any structures.
+        if (config.XML or config.TXT) and not config.STDOUT and config.OUTPUTFILENAME is None:
+            report_names = set()
+            for inputstruct in inputstructs:
+                if inputstruct == "-":
+                    continue  # The stdin report name is determined later.
+                name = os.path.splitext(os.path.basename(inputstruct))[0]
+                report_name = os.path.normcase(name + "_report")
+                if report_name in report_names:
+                    logger.error(
+                        "duplicate default report name for input: %s; "
+                        "use --name to choose a batch report prefix",
+                        inputstruct,
+                    )
+                    sys.exit(1)
+                report_names.add(report_name)
+
         for idx, inputstruct in enumerate(inputstructs):
+            read_from_stdin = inputstruct == '-'
+            batch_idx = idx if num_structures > 1 else None
             if inputstruct == '-':  # @expl: when user gives '-' as input, pdb file is read from stdin
                 inputstruct = sys.stdin.read()
-                read_from_stdin = True
                 if config.RAWSTRING:
                     if sys.version_info < (3,):
                         inputstruct = bytes(inputstruct).decode('unicode_escape')  # @expl: in Python2, the bytes object is just a string.
                     else:
                         inputstruct = bytes(inputstruct, 'utf8').decode('unicode_escape')
             else:
-                if os.path.getsize(inputstruct) == 0:
-                    logger.error('empty PDB file')
+                try:
+                    file_size = os.path.getsize(inputstruct)
+                except OSError as exc:
+                    logger.error('cannot access PDB file %s: %s', inputstruct, exc)
                     sys.exit(1)
-                if num_structures > 1:
-                    batch_idx = idx
+                if file_size == 0:
+                    logger.error('empty PDB file: %s', inputstruct)
+                    sys.exit(1)
             process_pdb(inputstruct, config.OUTPATH, as_string=read_from_stdin, batch_idx=batch_idx)
     else:  # Try to fetch the current PDB structure(s) directly from the RCBS server
         num_pdbids = len(inputpdbids)
@@ -188,7 +245,7 @@ def run_analysis(inputstructs, inputpdbids):
             logger.info(f'finished analysis, find the result files in {config.BASEPATH}')
 
 
-def main():
+def main() -> None:
     """Parse command line arguments and start main script for analysis."""
     parser = ArgumentParser(prog="PLIP", description=description)
     pdbstructure = parser.add_mutually_exclusive_group(required=True)  # Needs either PDB ID or file
@@ -219,7 +276,7 @@ def main():
     parser.add_argument("--maxthreads", dest="maxthreads", default=multiprocessing.cpu_count(),
                         help="Set maximum number of main threads (number of binding sites processed simultaneously)."
                              "If not set, PLIP uses all available CPUs if possible.",
-                        type=int)
+                        type=positive_integer)
     parser.add_argument("--breakcomposite", dest="breakcomposite", default=False,
                         help="Don't combine ligand fragments with covalent bonds but treat them as single ligands for the analysis.",
                         action="store_true")
@@ -249,20 +306,19 @@ def main():
     parser.add_argument("--nohydro", dest="nohydro", default=False,
                         help="Do not add polar hydrogens in case your structure already contains hydrogens.",
                         action="store_true")
-    parser.add_argument("--model", dest="model", default=1, type=int,
+    parser.add_argument("--model", dest="model", default=1, type=positive_integer,
                         help="Model number to be used for multi-model structures.")
     # Optional threshold arguments, not shown in help
-    thr = namedtuple('threshold', 'name type')
-    thresholds = [thr(name='aromatic_planarity', type='angle'),
-                  thr(name='hydroph_dist_max', type='distance'), thr(name='hbond_dist_max', type='distance'),
-                  thr(name='hbond_don_angle_min', type='angle'), thr(name='pistack_dist_max', type='distance'),
-                  thr(name='pistack_ang_dev', type='other'), thr(name='pistack_offset_max', type='distance'),
-                  thr(name='pication_dist_max', type='distance'), thr(name='saltbridge_dist_max', type='distance'),
-                  thr(name='halogen_dist_max', type='distance'), thr(name='halogen_acc_angle', type='angle'),
-                  thr(name='halogen_don_angle', type='angle'), thr(name='halogen_angle_dev', type='other'),
-                  thr(name='water_bridge_mindist', type='distance'), thr(name='water_bridge_maxdist', type='distance'),
-                  thr(name='water_bridge_omega_min', type='angle'), thr(name='water_bridge_omega_max', type='angle'),
-                  thr(name='water_bridge_theta_min', type='angle')]
+    thresholds = [Threshold(name='aromatic_planarity', type='angle'),
+                  Threshold(name='hydroph_dist_max', type='distance'), Threshold(name='hbond_dist_max', type='distance'),
+                  Threshold(name='hbond_don_angle_min', type='angle'), Threshold(name='pistack_dist_max', type='distance'),
+                  Threshold(name='pistack_ang_dev', type='other'), Threshold(name='pistack_offset_max', type='distance'),
+                  Threshold(name='pication_dist_max', type='distance'), Threshold(name='saltbridge_dist_max', type='distance'),
+                  Threshold(name='halogen_dist_max', type='distance'), Threshold(name='halogen_acc_angle', type='angle'),
+                  Threshold(name='halogen_don_angle', type='angle'), Threshold(name='halogen_angle_dev', type='other'),
+                  Threshold(name='water_bridge_mindist', type='distance'), Threshold(name='water_bridge_maxdist', type='distance'),
+                  Threshold(name='water_bridge_omega_min', type='angle'), Threshold(name='water_bridge_omega_max', type='angle'),
+                  Threshold(name='water_bridge_theta_min', type='angle')]
     for t in thresholds:
         parser.add_argument('--%s' % t.name, dest=t.name, type=lambda val: threshold_limiter(parser, val),
                             help=argparse.SUPPRESS)
@@ -322,25 +378,31 @@ def main():
     config.MODEL = arguments.model
 
     def expand_ranges(residue_ranges):
-        """
-        Takes '1-3, 5, 7' -> [1, 2, 3, 5, 7]
-        """
-        parts = [p.strip() for p in residue_ranges.split(',')]
+        """Expand a string such as '1-3, 5' into [1, 2, 3, 5]."""
+        if not isinstance(residue_ranges, str):
+            raise ValueError("Residue numbers must be a string.")
+
         res_list = []
-        for p in parts:
-            if '-' in p:
-                start, end = p.split('-')
-                res_list.extend(range(int(start), int(end) + 1))
+        for part in residue_ranges.split(","):
+            part = part.strip()
+            if not re.fullmatch(r"[0-9]+(?:\s*-\s*[0-9]+)?", part):
+                raise ValueError("Invalid residue number or range.")
+
+            if "-" in part:
+                start, end = (int(value) for value in part.split("-"))
+                if start > end:
+                    raise ValueError("Residue range is reversed.")
+                res_list.extend(range(start, end + 1))
             else:
-                res_list.append(int(p))
+                res_list.append(int(part))
+
         return res_list
 
     try:
         # add inner quotes for Python backend and expand residue ranges to lists of residue numbers.
-        if not arguments.regions:
+        if arguments.regions is None:
             config.REGIONS = None
         else:
-            import re
             # add quotes around keys (chain IDs)
             quoted = re.sub(pattern=r'([{,]\s*)([a-zA-Z0-9_]+)\s*:', repl=r'\1"\2":', string=arguments.regions)
             # add quotes around values (residue numbers)
@@ -351,11 +413,25 @@ def main():
             if not isinstance(config.REGIONS, list):
                 # embed single tuple in a list to give the regions config a consistent data structure
                 config.REGIONS = [config.REGIONS]
-            if not all(isinstance(lig_rec, tuple) for lig_rec in config.REGIONS) or any(
-                    len(lig_rec) > 2 for lig_rec in config.REGIONS) or not all(
-                    isinstance(reg, dict) for lig_rec in config.REGIONS for reg in lig_rec):
+            if (
+                not config.REGIONS
+                or not all(
+                    isinstance(lig_rec, tuple)
+                    and 1 <= len(lig_rec) <= 2
+                    and all(isinstance(reg, dict) for reg in lig_rec)
+                    and bool(lig_rec[0])
+                    and all(
+                        isinstance(chain, str) and chain
+                        for reg in lig_rec
+                        for chain in reg
+                    )
+                    for lig_rec in config.REGIONS
+                )
+            ):
                 raise ValueError(
-                    "Regions must be specified by tuples of one or two dictionaries (ligand, receptor)")
+                    "Regions must contain a ligand dictionary and an "
+                    "optional receptor dictionary."
+                )
             config.REGIONS = [
                 tuple(
                     {chain: expand_ranges(residues) for chain, residues in dct.items()}
@@ -371,19 +447,48 @@ def main():
         parser.error("The --regions option must be in the format '({A: 1-20, 25, 27}, {A: 54-63, B: 17-46})' Multiple region tuples can be given in a list.")
 
 
+#    try:
+#        # add inner quotes for python backend
+#        if not arguments.chains:
+#            config.CHAINS = None
+#        else:
+#            quoted_input = re.sub(r'(?<!["\'])\b([a-zA-Z0-9_]+)\b(?!["\'])', r'"\1"', arguments.chains)
+#            config.CHAINS = ast.literal_eval(quoted_input)
+#        if config.CHAINS and not all(isinstance(c, list) for c in config.CHAINS):
+#            raise ValueError("Chains should be specified as a list of lists, e.g., '[[A], [B, C]]'.")
+#    except (ValueError, SyntaxError):
+#        parser.error("The --chains option must be in the format '[[A], [B, C]]'.")
+#
+# The code currently checks that the supplied groups are lists,
+# but it doesn’t require exactly two groups. Later, PLIP accesses config.CHAINS[1],
+# so an input such as [[A]] can cause an IndexError during analysis.
     try:
-        # add inner quotes for python backend
-        if not arguments.chains:
+        if arguments.chains is None:
             config.CHAINS = None
         else:
-            import re
-            quoted_input = re.sub(r'(?<!["\'])\b([a-zA-Z0-9_]+)\b(?!["\'])', r'"\1"', arguments.chains)
-            config.CHAINS = ast.literal_eval(quoted_input)
-        if config.CHAINS and not all(isinstance(c, list) for c in config.CHAINS):
-            raise ValueError("Chains should be specified as a list of lists, e.g., '[[A], [B, C]]'.")
+            # Add quotes around unquoted chain identifiers.
+            quoted_input = re.sub(
+                r'(?<!["\'])\b([a-zA-Z0-9_]+)\b(?!["\'])',
+                r'"\1"',
+                arguments.chains,
+            )
+            chains = ast.literal_eval(quoted_input)
+
+            if (
+                not isinstance(chains, list)
+                or len(chains) != 2
+                or not all(isinstance(group, list) for group in chains)
+                or not all(
+                    isinstance(chain, str) and chain
+                    for group in chains
+                    for chain in group
+                )
+            ):
+                raise ValueError("Expected two lists of chain identifiers.")
+
+            config.CHAINS = chains
     except (ValueError, SyntaxError):
         parser.error("The --chains option must be in the format '[[A], [B, C]]'.")
-
 
     # Make sure we have pymol with --pics and --pymol
     if config.PICS or config.PYMOL:
