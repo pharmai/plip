@@ -12,7 +12,7 @@ import os
 import sys
 import ast
 from argparse import ArgumentParser
-from collections import namedtuple
+from typing import NamedTuple
 import math
 import re
 
@@ -27,6 +27,11 @@ from plip.exchange.report import StructureReport
 from plip.exchange.webservices import fetch_pdb
 from plip.structure.preparation import create_folder_if_not_exists, extract_pdbid
 from plip.structure.preparation import tilde_expansion, PDBComplex
+
+
+class Threshold(NamedTuple):
+    name: str
+    type: str
 
 description = f"The Protein-Ligand Interaction Profiler (PLIP) Version {__version__} " \
               "is a command-line based tool to analyze interactions in a protein-ligand complex. " \
@@ -304,17 +309,16 @@ def main():
     parser.add_argument("--model", dest="model", default=1, type=positive_integer,
                         help="Model number to be used for multi-model structures.")
     # Optional threshold arguments, not shown in help
-    thr = namedtuple('threshold', 'name type')
-    thresholds = [thr(name='aromatic_planarity', type='angle'),
-                  thr(name='hydroph_dist_max', type='distance'), thr(name='hbond_dist_max', type='distance'),
-                  thr(name='hbond_don_angle_min', type='angle'), thr(name='pistack_dist_max', type='distance'),
-                  thr(name='pistack_ang_dev', type='other'), thr(name='pistack_offset_max', type='distance'),
-                  thr(name='pication_dist_max', type='distance'), thr(name='saltbridge_dist_max', type='distance'),
-                  thr(name='halogen_dist_max', type='distance'), thr(name='halogen_acc_angle', type='angle'),
-                  thr(name='halogen_don_angle', type='angle'), thr(name='halogen_angle_dev', type='other'),
-                  thr(name='water_bridge_mindist', type='distance'), thr(name='water_bridge_maxdist', type='distance'),
-                  thr(name='water_bridge_omega_min', type='angle'), thr(name='water_bridge_omega_max', type='angle'),
-                  thr(name='water_bridge_theta_min', type='angle')]
+    thresholds = [Threshold(name='aromatic_planarity', type='angle'),
+                  Threshold(name='hydroph_dist_max', type='distance'), Threshold(name='hbond_dist_max', type='distance'),
+                  Threshold(name='hbond_don_angle_min', type='angle'), Threshold(name='pistack_dist_max', type='distance'),
+                  Threshold(name='pistack_ang_dev', type='other'), Threshold(name='pistack_offset_max', type='distance'),
+                  Threshold(name='pication_dist_max', type='distance'), Threshold(name='saltbridge_dist_max', type='distance'),
+                  Threshold(name='halogen_dist_max', type='distance'), Threshold(name='halogen_acc_angle', type='angle'),
+                  Threshold(name='halogen_don_angle', type='angle'), Threshold(name='halogen_angle_dev', type='other'),
+                  Threshold(name='water_bridge_mindist', type='distance'), Threshold(name='water_bridge_maxdist', type='distance'),
+                  Threshold(name='water_bridge_omega_min', type='angle'), Threshold(name='water_bridge_omega_max', type='angle'),
+                  Threshold(name='water_bridge_theta_min', type='angle')]
     for t in thresholds:
         parser.add_argument('--%s' % t.name, dest=t.name, type=lambda val: threshold_limiter(parser, val),
                             help=argparse.SUPPRESS)
