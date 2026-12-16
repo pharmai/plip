@@ -58,7 +58,7 @@ def threshold_limiter(aparser, arg):
     return arg
 
 
-def parse_report_filename(parser, name_config):
+def parse_report_filename(parser: ArgumentParser, name_config: str | None) -> str | None:
     if name_config is not None:
         dir_part, name_config = os.path.split(name_config)
         if not name_config:  # provided filename is a directory.
@@ -80,7 +80,7 @@ def parse_report_filename(parser, name_config):
     return name_config
 
 
-def process_pdb(pdbfile, outpath, as_string=False, batch_idx=None):
+def process_pdb(pdbfile: str, outpath: str, as_string: bool = False, batch_idx: int | None = None) -> None:
     """Analysis of a single PDB file with optional chain filtering."""
     if not as_string:
         pdb_file_name = pdbfile.split('/')[-1]
@@ -145,7 +145,7 @@ def process_pdb(pdbfile, outpath, as_string=False, batch_idx=None):
             streport.write_txt(as_string=config.STDOUT)
 
 
-def download_structure(inputpdbid):
+def download_structure(inputpdbid: str) -> tuple[str, str]:
     """Given a PDB ID, downloads the corresponding PDB structure.
     Checks for validity of ID and handles error while downloading.
     Returns the path of the downloaded file."""
@@ -166,7 +166,7 @@ def download_structure(inputpdbid):
         sys.exit(1)
 
 
-def remove_duplicates(slist):
+def remove_duplicates(slist: list[str]) -> list[str]:
     """Checks input lists for duplicates and returns
     a list with unique entries"""
     unique = list(dict.fromkeys(slist))
@@ -178,7 +178,7 @@ def remove_duplicates(slist):
     return unique
 
 
-def run_analysis(inputstructs, inputpdbids):
+def run_analysis(inputstructs: list[str] | None, inputpdbids: list[str] | None) -> None:
     """Main function. Calls functions for processing, report generation and visualization."""
     pdbid, pdbpath = None, None
     batch_idx = None
@@ -245,7 +245,7 @@ def run_analysis(inputstructs, inputpdbids):
             logger.info(f'finished analysis, find the result files in {config.BASEPATH}')
 
 
-def main():
+def main() -> None:
     """Parse command line arguments and start main script for analysis."""
     parser = ArgumentParser(prog="PLIP", description=description)
     pdbstructure = parser.add_mutually_exclusive_group(required=True)  # Needs either PDB ID or file
