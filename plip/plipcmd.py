@@ -12,7 +12,7 @@ import os
 import sys
 import ast
 from argparse import ArgumentParser
-from collections import namedtuple
+from typing import NamedTuple
 import math
 import re
 
@@ -27,6 +27,11 @@ from plip.exchange.report import StructureReport
 from plip.exchange.webservices import fetch_pdb
 from plip.structure.preparation import create_folder_if_not_exists, extract_pdbid
 from plip.structure.preparation import tilde_expansion, PDBComplex
+
+
+class Threshold(NamedTuple):
+    name: str
+    type: str
 
 description = f"The Protein-Ligand Interaction Profiler (PLIP) Version {__version__} " \
               "is a command-line based tool to analyze interactions in a protein-ligand complex. " \
