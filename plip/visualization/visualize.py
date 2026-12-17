@@ -4,11 +4,11 @@ from collections import defaultdict
 from pymol import cmd
 
 from plip.basic import config, logger
+from plip.basic.remote import VisualizerData
 from plip.basic.supplemental import start_pymol, select_region
 from plip.visualization.pymol import PyMOLVisualizer
 
 logger = logger.get_logger()
-
 
 
 def _map_cif_atoms(input_atoms, pymol_atoms, tolerance=0.002):
@@ -167,7 +167,7 @@ def _load_direct_cif(data, object_name):
     if assigned != mapping:
         raise ValueError("PyMOL did not retain the assigned Open Babel IDs")
 
-def visualize_in_pymol(plcomplex):
+def visualize_in_pymol(plcomplex) -> None:
     """Visualizes the given Protein-Ligand complex at one site in PyMOL."""
 
     vis = PyMOLVisualizer(plcomplex)
