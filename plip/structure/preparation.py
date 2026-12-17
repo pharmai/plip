@@ -437,12 +437,12 @@ class LigandFinder:
             rnum = int32_to_negative(rnum)
 
         lig.title = ':'.join((rname, rchain, str(rnum)))
-        self.mapper.ligandmaps[lig.title] = mapold
 
         if config.REGIONS:
             lig_idx = config.REGIONS.index(regions)
             lig.title = ':'.join((rname, rchain, str(rnum), str(lig_idx)))
 
+        self.mapper.ligandmaps[lig.title] = mapold
         logger.debug('renumerated molecule generated')
 
         if not config.NOPDBCANMAP:
@@ -1333,7 +1333,8 @@ class Ligand(Mol):
     def __init__(self, cclass: "PDBComplex", ligand: LigandRecord) -> None:
         altconf = cclass.altconf
         self.hetid, self.chain, self.position = ligand.hetid, ligand.chain, ligand.position
-        self.bsid = ':'.join([self.hetid, self.chain, str(self.position)])
+        self.bsid = (ligand.mol.title if ligand.regions is not None
+                     else ':'.join([self.hetid, self.chain, str(self.position)]))
         Mol.__init__(self, altconf, cclass.Mapper, mtype='ligand', bsid=self.bsid)
         self.members = ligand.members
         self.longname = ligand.longname

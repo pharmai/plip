@@ -1,0 +1,23 @@
+REMARK   Synthetic fixture for PLIP region-mapping tests.
+REMARK   Artificial coordinates; not a biological structure.
+ATOM      1 N    ALA A  10       0.000   0.000   0.000  1.00  0.00           N
+ATOM      2 CA   ALA A  10       1.450   0.000   0.000  1.00  0.00           C
+ATOM      3 C    ALA A  10       2.000   1.420   0.000  1.00  0.00           C
+ATOM      4 O    ALA A  10       1.300   2.400   0.000  1.00  0.00           O
+ATOM      5 CB   ALA A  10       1.950  -0.780   1.230  1.00  0.00           C
+ATOM      6 N    ALA A  11       3.300   1.200   0.000  1.00  0.00           N
+ATOM      7 CA   ALA A  11       4.750   1.200   0.000  1.00  0.00           C
+ATOM      8 C    ALA A  11       5.300   2.620   0.000  1.00  0.00           C
+ATOM      9 O    ALA A  11       4.600   3.600   0.000  1.00  0.00           O
+ATOM     10 CB   ALA A  11       5.250   0.420   1.230  1.00  0.00           C
+ATOM     11 N    ALA A  12       6.600   2.400   0.000  1.00  0.00           N
+ATOM     12 CA   ALA A  12       8.050   2.400   0.000  1.00  0.00           C
+ATOM     13 C    ALA A  12       8.600   3.820   0.000  1.00  0.00           C
+ATOM     14 O    ALA A  12       7.900   4.800   0.000  1.00  0.00           O
+ATOM     15 CB   ALA A  12       8.550   1.620   1.230  1.00  0.00           C
+ATOM     16 N    ALA A  13       9.900   3.600   0.000  1.00  0.00           N
+ATOM     17 CA   ALA A  13      11.350   3.600   0.000  1.00  0.00           C
+ATOM     18 C    ALA A  13      11.900   5.020   0.000  1.00  0.00           C
+ATOM     19 O    ALA A  13      11.200   6.000   0.000  1.00  0.00           O
+ATOM     20 CB   ALA A  13      11.850   2.820   1.230  1.00  0.00           C
+END
