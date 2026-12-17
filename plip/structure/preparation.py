@@ -1392,12 +1392,17 @@ class Ligand(Mol):
         self.max_dist_to_center = max((euclidean3d(self.centroid, a.coords) for a in self.all_atoms))
         self.water = []
         for hoh in ligand.water:
-            oxy = None
-            for at in pybel.ob.OBResidueAtomIter(hoh):
-                if at.GetAtomicNum() == 8 and at.GetIdx() not in self.altconf:
-                    oxy = pybel.Atom(at)
-            # There are some cases where there is no oxygen in a water residue, ignore those
-            if not set([at.GetAtomicNum() for at in pybel.ob.OBResidueAtomIter(hoh)]) == {1} and oxy is not None:
+            oxygens = [
+                pybel.Atom(at)
+                for at in pybel.ob.OBResidueAtomIter(hoh)
+                if at.GetAtomicNum() == 8 and at.GetIdx() not in self.altconf
+            ]
+
+            if cclass.filetype != 'mcif':
+                # Preserve the existing PDB behavior: use the last oxygen.
+                oxygens = oxygens[-1:]
+
+            for oxy in oxygens:
                 if euclidean3d(self.centroid, oxy.coords) < self.max_dist_to_center + config.BS_DIST:
                     oxy_orig_idx = self.Mapper.mapid(oxy.idx, mtype='protein')
                     self.water.append(WaterMolecule(oxy=oxy, oxy_orig_idx=oxy_orig_idx))
@@ -1703,7 +1708,147 @@ class PDBComplex:
         else:
             self.sourcefiles['pdbstring'] = open(pdbpath, 'r').read()
 
-    def analyze(self) -> None:
+    def load_mmcif_openbabel(self, cifpath):
+        """Experimentally load a local mmCIF directly through Open Babel.
+
+        Uses Open Babel atom indices and residue/chain identifiers, not
+        necessarily the identifiers from the CIF. Does not independently
+        validate model selection, alternate locations, insertion codes,
+        modified residues or explicit structural links.
+
+        Supports experimental analysis, reports and visualization.
+        CIF visualization validates atom mapping against PyMOL at runtime.
+        """
+        if self.protcomplex is not None:
+            raise ValueError("Use a new PDBComplex for each structure")
+
+        if config.MODEL != 1:
+            raise ValueError(
+                "Direct mmCIF loading does not support model selection"
+            )
+
+        if (
+            config.INTRA is not None
+            or config.CHAINS is not None
+            or config.REGIONS is not None
+            or config.ALTLOC
+            or config.DNARECEPTOR
+            or config.KEEPMOD
+        ):
+            raise ValueError(
+                "Direct mmCIF loading currently supports only default "
+                "small-molecule and experimental peptide-chain modes"
+            )
+
+        cifpath = os.fsdecode(cifpath)
+        if "mcif" not in pybel.informats:
+            raise RuntimeError(
+                "Open Babel's macromolecular CIF reader (mcif) is unavailable"
+            )
+
+        try:
+            molecule = next(pybel.readfile("mcif", cifpath))
+        except StopIteration as exc:
+            raise ValueError("Open Babel returned no molecule for the CIF") from exc
+
+        obmol = molecule.OBMol
+        if obmol.NumAtoms() == 0:
+            raise ValueError("Open Babel returned a molecule with no atoms")
+
+        # PLIP uses chain and residue number as identity in several places.
+        seen_residues = set()
+        for residue in pybel.ob.OBResidueIter(obmol):
+            key = (residue.GetChain(), residue.GetNum())
+            if key in seen_residues:
+                raise ValueError(
+                    f"Open Babel residue identifier collision: {key!r}"
+                )
+            seen_residues.add(key)
+
+        input_atoms = list(pybel.ob.OBMolAtomIter(obmol))
+        for atom in input_atoms:
+            if atom.GetResidue() is None:
+                raise ValueError(
+                    f"Open Babel atom {atom.GetIdx()} has no residue"
+                )
+
+        if not config.NOHYDRO:
+            if any(atom.GetAtomicNum() == 1 for atom in input_atoms):
+                raise ValueError(
+                    "Direct mmCIF hydrogen assignment has not been tested "
+                    "with input hydrogens; set config.NOHYDRO to retain them"
+                )
+
+            assign_h = getattr(
+                pybel.ob, "OBAtomAssignTypicalImplicitHydrogens", None
+            )
+            if assign_h is None:
+                raise RuntimeError(
+                    "Open Babel does not expose "
+                    "OBAtomAssignTypicalImplicitHydrogens"
+                )
+
+            # For the tested mcif inputs, Open Babel returned zero implicit
+            # H counts. Assign typical H before copying ligand substructures.
+            for atom in input_atoms:
+                assign_h(atom)
+
+        logger.warning(
+            "Experimental direct mmCIF loading uses Open Babel identifiers. "
+            "Models, alternate locations, insertion codes, modified residues "
+            "and structural links are not independently validated. "
+            "Chemistry and results require validation."
+        )
+
+        self.protcomplex = molecule
+        self.filetype = "mcif"
+        self.sourcefiles["cifcomplex"] = cifpath
+        self.sourcefiles["filename"] = os.path.basename(cifpath)
+        self.pymol_name = os.path.splitext(os.path.basename(cifpath))[0]
+        self.pymol_name = (
+            self.pymol_name.replace(" ", "")
+            .replace("(", "").replace(")", "").replace("-", "_")
+        )
+
+        # Identity mapping is to Open Babel's input indices, not CIF
+        # _atom_site.id values.
+        indices = [atom.GetIdx() for atom in input_atoms]
+        self.Mapper.proteinmap = {idx: idx for idx in indices}
+        self.Mapper.reversed_proteinmap = {idx: idx for idx in indices}
+        self.Mapper.original_structure = obmol
+
+        # No CIF metadata adapter exists yet for these properties.
+        self.altconf = []
+        self.modres = set()
+        self.covalent = []
+
+        finder = LigandFinder(
+            molecule, self.altconf, self.modres, self.covalent, self.Mapper
+        )
+        self.ligands = finder.ligands
+        self.excluded = finder.excluded
+
+        if not config.NOHYDRO:
+            if not obmol.AddPolarHydrogens():
+                raise RuntimeError("Open Babel polar hydrogen addition failed")
+            if obmol.NumAtoms() == len(input_atoms):
+                logger.warning(
+                    "Open Babel added no polar hydrogens; inspect the input "
+                    "and hydrogen-bond results"
+                )
+        else:
+            logger.warning(
+                "No polar hydrogens will be assigned; ensure the input "
+                "contains hydrogens if needed"
+            )
+
+        self.atoms = {atom.idx: atom for atom in molecule}
+        self.resis = [
+            residue for residue in pybel.ob.OBResidueIter(obmol)
+            if residue.GetResidueProperty(0)
+        ]
+
+    def analyze(self) ->None:
         """Triggers analysis of all complexes in structure"""
         for ligand in self.ligands:
             self.characterize_complex(ligand)
