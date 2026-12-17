@@ -1,5 +1,19 @@
 Changelog
 ---------
+# 3.1.0b1
+* Add experimental direct mmCIF input via Open Babel for small-molecule
+  and peptide-chain interaction analysis.
+* Add mmCIF-aware text/XML reports and PyMOL visualization with atom
+  mapping checks.
+* mmCIF limitations: model selection is unsupported, and the number of
+  models is not checked. Use independently verified single-model files.
+  Alternate locations, insertion codes, modified residues and structural
+  links are not independently validated; verify chemistry and results.
+* mmCIF reports use Open Babel atom and residue identifiers, which may
+  differ from the original CIF identifiers.
+* Fix atom-map collisions for overlapping protein regions,
+  thanks to @LukasBuschmann
+
 # 3.0.2
 * Require Python 3.10+, update packaging, thanks to @AtharvaTilewale
 * Improve CLI validation, input error handling and batch report naming.
