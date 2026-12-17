@@ -40,16 +40,35 @@ class StructureReport:
             mode.text = 'dna_receptor'
         else:
             mode.text = 'default'
-        pdbid = et.SubElement(report, 'pdbid')
-        pdbid.text = self.mol.pymol_name.upper()
+        direct_cif = self.mol.filetype == 'mcif'
+        if direct_cif:
+            input_name = et.SubElement(report, 'input_name')
+            input_name.text = self.mol.pymol_name
+            source_file = et.SubElement(report, 'source_file')
+            source_file.text = self.mol.sourcefiles['cifcomplex']
+            identifier_scheme = et.SubElement(report, 'identifier_scheme')
+            identifier_scheme.text = (
+                'Open Babel atom indices and residue/chain identifiers; '
+                'not necessarily CIF identifiers'
+            )
+            limitations = et.SubElement(report, 'input_limitations')
+            limitations.text = (
+                'Experimental direct mmCIF loading. Model selection, '
+                'alternate locations, insertion codes, modified residues '
+                'and structural links are not independently validated.'
+            )
+        else:
+            pdbid = et.SubElement(report, 'pdbid')
+            pdbid.text = self.mol.pymol_name.upper()
+            pdbfile = et.SubElement(report, 'pdbfile')
+            pdbfile.text = self.mol.sourcefiles['pdbcomplex']
+            pdbfixes = et.SubElement(report, 'pdbfixes')
+            pdbfixes.text = str(self.mol.information['pdbfixes'])
+
         model = et.SubElement(report, 'model')
-        model.text = str(config.MODEL)
+        model.text = 'unknown' if direct_cif else str(config.MODEL)
         filetype = et.SubElement(report, 'filetype')
         filetype.text = self.mol.filetype.upper()
-        pdbfile = et.SubElement(report, 'pdbfile')
-        pdbfile.text = self.mol.sourcefiles['pdbcomplex']
-        pdbfixes = et.SubElement(report, 'pdbfixes')
-        pdbfixes.text = str(self.mol.information['pdbfixes'])
         filename = et.SubElement(report, 'filename')
         filename.text = str(self.mol.sourcefiles.get('filename') or None)
         exligs = et.SubElement(report, 'excluded_ligands')
@@ -57,6 +76,8 @@ class StructureReport:
             e = et.SubElement(exligs, 'excluded_ligand', id=str(i + 1))
             e.text = exlig
         covalent = et.SubElement(report, 'covlinkages')
+        if direct_cif:
+            covalent.set('status', 'not_independently_validated')
         for i, covlinkage in enumerate(self.mol.covalent):
             e = et.SubElement(covalent, 'covlinkage', id=str(i + 1))
             f1 = et.SubElement(e, 'res1')
@@ -67,7 +88,12 @@ class StructureReport:
 
     def construct_txt_file(self) -> list[str]:
         """Construct the header of the txt file"""
-        textlines = ['Prediction of noncovalent interactions for PDB structure %s' % self.mol.pymol_name.upper(), ]
+        direct_cif = self.mol.filetype == 'mcif'
+        structure_type = 'mmCIF' if direct_cif else 'PDB'
+        textlines = [
+            'Prediction of noncovalent interactions for %s structure %s'
+            % (structure_type, self.mol.pymol_name.upper())
+        ]
         textlines.append("=" * len(textlines[0]))
         textlines.append('Created on %s using PLIP v%s\n' % (time.strftime("%Y/%m/%d"), __version__))
         textlines.append('If you are using PLIP in your work, please cite:')
@@ -76,14 +102,28 @@ class StructureReport:
             textlines.append('Excluded molecules as ligands: %s\n' % ','.join([lig for lig in self.excluded]))
         if config.DNARECEPTOR:
             textlines.append('DNA/RNA in structure was chosen to be part of the receptor.')
-        textlines.append(f'Analysis was done on model {config.MODEL}.\n')
+        if direct_cif:
+            textlines.append(
+                'Experimental direct mmCIF input: atom indices and '
+                'chain/residue identifiers are from Open Babel, not '
+                'necessarily from the CIF.'
+            )
+            textlines.append(
+                'Model selection, alternate locations, insertion codes, '
+                'modified residues and structural links are not '
+                'independently validated.\n'
+            )
+        else:
+            textlines.append(f'Analysis was done on model {config.MODEL}.\n')
         return textlines
 
     def get_bindingsite_data(self) -> None:
         """Get the additional data for the binding sites"""
         for i, site in enumerate(sorted(self.mol.interaction_sets)):
             s = self.mol.interaction_sets[site]
-            bindingsite = BindingSiteReport(s).generate_xml()
+            bindingsite = BindingSiteReport(
+                s, direct_cif=self.mol.filetype == 'mcif'
+            ).generate_xml()
             bindingsite.set('id', str(i + 1))
             bindingsite.set('has_interactions', 'False')
             self.xmlreport.insert(i + 1, bindingsite)
@@ -127,7 +167,8 @@ class StructureReport:
 class BindingSiteReport:
     """Gather report data and generate reports for one binding site in different formats."""
 
-    def __init__(self, plcomplex: PLInteraction) -> None:
+    def __init__(self, plcomplex, direct_cif=False) -> None:
+        self.direct_cif = direct_cif
 
         ################
         # GENERAL DATA #
@@ -519,7 +560,10 @@ class BindingSiteReport:
 
         # Mappings
         mappings = et.SubElement(report, 'mappings')
-        smiles_to_pdb = et.SubElement(mappings, 'smiles_to_pdb')  # SMILES numbering to PDB file numbering (atoms)
+        mapping_name = (
+            'smiles_to_openbabel' if self.direct_cif else 'smiles_to_pdb'
+        )
+        smiles_to_pdb = et.SubElement(mappings, mapping_name)
         bsid = ':'.join([self.ligand.hetid, self.ligand.chain, str(self.ligand.position)])
         if self.ligand.atomorder is not None:
             smiles_to_pdb_map = [(key, self.ligand.Mapper.mapid(self.ligand.can_to_pdb[key],

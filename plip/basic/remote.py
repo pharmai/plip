@@ -82,7 +82,45 @@ class VisualizerData:
 
         # General Information
         self.lig_members = sorted(pli.ligand.members)
-        self.source_pdb_file_content = pcomp.sourcefiles['pdbstring'] # store pdb file content as string
+        self.is_direct_cif = pcomp.filetype == 'mcif'
+        self.source_pdb_file_content = None
+        self.source_cif_path = None
+        self.cif_input_atoms = []
+        self.cif_ligand_ids = []
+
+        if self.is_direct_cif:
+            import os
+            from openbabel import openbabel as ob
+
+            self.source_cif_path = os.path.abspath(
+                pcomp.sourcefiles['cifcomplex']
+            )
+
+            # proteinmap contains only atoms from the input, not the
+            # hydrogens PLIP added later. Store plain Python values so
+            # VisualizerData remains picklable for multiprocessing.
+            for internal_id, original_id in sorted(
+                pcomp.Mapper.proteinmap.items()
+            ):
+                atom = pcomp.Mapper.original_structure.GetAtom(internal_id)
+                if atom is None:
+                    raise ValueError(
+                        f"Open Babel input atom {internal_id} is missing"
+                    )
+                self.cif_input_atoms.append((
+                    original_id,
+                    ob.GetSymbol(atom.GetAtomicNum()).upper(),
+                    (atom.GetX(), atom.GetY(), atom.GetZ()),
+                ))
+
+            ligand_map = pcomp.Mapper.ligandmaps[ligand.bsid]
+            self.cif_ligand_ids = sorted(
+                pcomp.Mapper.proteinmap[internal_id]
+                for internal_id in ligand_map.values()
+            )
+        else:
+            self.source_pdb_file_content = pcomp.sourcefiles['pdbstring']
+
         self.corrected_pdb = pcomp.corrected_pdb
         self.pdbid = mol.pymol_name
         self.hetid = ligand.hetid

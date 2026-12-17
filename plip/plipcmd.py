@@ -90,7 +90,18 @@ def process_pdb(pdbfile: str, outpath: str, as_string: bool = False, batch_idx: 
     logger.info(startmessage)
     mol = PDBComplex()
     mol.output_path = outpath
-    mol.load_pdb(pdbfile, as_string=as_string)
+    is_cif = (
+        not as_string
+        and os.path.splitext(pdbfile)[1].lower() in (".cif", ".mmcif")
+    )
+    if is_cif:
+        try:
+            mol.load_mmcif_openbabel(pdbfile)
+        except (ValueError, RuntimeError, OSError) as exc:
+            print(f"Error loading mmCIF: {exc}", file=sys.stderr)
+            sys.exit(1)
+    else:
+        mol.load_pdb(pdbfile, as_string=as_string)
     for ligand in mol.ligands:
         mol.characterize_complex(ligand)
 
@@ -250,7 +261,11 @@ def main() -> None:
     parser = ArgumentParser(prog="PLIP", description=description)
     pdbstructure = parser.add_mutually_exclusive_group(required=True)  # Needs either PDB ID or file
     # '-' as file name reads from stdin
-    pdbstructure.add_argument("-f", "--file", dest="input", nargs="+", help="Set input file, '-' reads from stdin")
+    pdbstructure.add_argument(
+        "-f", "--file", dest="input", nargs="+",
+        help="Local PDB or experimental mmCIF (.cif/.mmcif); "
+             "'-' reads PDB from stdin"
+    )
     pdbstructure.add_argument("-i", "--input", dest="pdbid", nargs="+")
     outputgroup = parser.add_mutually_exclusive_group(required=False)  # Needs either outpath or stdout
     outputgroup.add_argument("-o", "--out", dest="outpath", default="./")

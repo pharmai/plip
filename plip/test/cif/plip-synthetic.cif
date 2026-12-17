@@ -1,0 +1,38 @@
+data_plip_synthetic
+#
+# Artificial coordinates for PLIP tests; not an experimental structure.
+#
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_alt_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_entity_id
+_atom_site.label_seq_id
+_atom_site.pdbx_PDB_ins_code
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.occupancy
+_atom_site.B_iso_or_equiv
+_atom_site.auth_seq_id
+_atom_site.auth_comp_id
+_atom_site.auth_asym_id
+_atom_site.auth_atom_id
+_atom_site.pdbx_PDB_model_num
+ATOM    1 N N  . ALA A 1 1 ?  0.000  0.000  0.000 1.00 20.00 1 ALA A N  1
+ATOM    2 C CA . ALA A 1 1 ? -1.460  0.000  0.000 1.00 20.00 1 ALA A CA 1
+ATOM    3 C C  . ALA A 1 1 ? -2.000  1.400  0.000 1.00 20.00 1 ALA A C  1
+ATOM    4 O O  . ALA A 1 1 ? -1.500  2.500  0.000 1.00 20.00 1 ALA A O  1
+ATOM    5 C CB . ALA A 1 1 ? -2.000 -0.800  1.200 1.00 20.00 1 ALA A CB 1
+HETATM  6 O O1 . QZX B 2 . ?  3.000  0.000  0.000 1.00 20.00 2 QZX B O1 1
+HETATM  7 C C1 . QZX B 2 . ?  4.360  0.000  0.000 1.00 20.00 2 QZX B C1 1
+HETATM  8 C C2 . QZX B 2 . ?  5.060  1.212  0.000 1.00 20.00 2 QZX B C2 1
+HETATM  9 C C3 . QZX B 2 . ?  6.460  1.212  0.000 1.00 20.00 2 QZX B C3 1
+HETATM 10 C C4 . QZX B 2 . ?  7.160  0.000  0.000 1.00 20.00 2 QZX B C4 1
+HETATM 11 C C5 . QZX B 2 . ?  6.460 -1.212  0.000 1.00 20.00 2 QZX B C5 1
+HETATM 12 C C6 . QZX B 2 . ?  5.060 -1.212  0.000 1.00 20.00 2 QZX B C6 1
+#
