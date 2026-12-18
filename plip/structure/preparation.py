@@ -1009,11 +1009,9 @@ class PLInteraction:
         #  2. If a ligand atom interacts with several binding site atoms in the same residue,
         #  keep only the one with the closest distance
         for h in hydroph:
-            if not (h.ligatom.idx, h.resnr) in sel2:
-                sel2[(h.ligatom.idx, h.resnr)] = h
-            else:
-                if sel2[(h.ligatom.idx, h.resnr)].distance > h.distance:
-                    sel2[(h.ligatom.idx, h.resnr)] = h
+            key = (h.ligatom.idx, h.reschain, h.resnr)
+            if key not in sel2 or sel2[key].distance > h.distance:
+                sel2[key] = h
         hydroph = [h for h in sel2.values()]
         hydroph_final = []
         #  3. If a protein atom interacts with several neighboring ligand atoms, just keep the one with the closest dist
@@ -1021,11 +1019,9 @@ class PLInteraction:
             # the ligand also consists of amino acid residues, repeat step 2 just the other way around
             sel3 = {}
             for h in hydroph:
-                if not (h.bsatom.idx, h.resnr_l) in sel3:
-                    sel3[(h.bsatom.idx, h.resnr_l)] = h
-                else:
-                    if sel3[(h.bsatom.idx, h.resnr_l)].distance > h.distance:
-                        sel3[(h.bsatom.idx, h.resnr_l)] = h
+                key = (h.bsatom.idx, h.reschain_l, h.resnr_l)
+                if key not in sel3 or sel3[key].distance > h.distance:
+                    sel3[key] = h
             hydroph_final = [h for h in sel3.values()]
         else:
             # for other ligands find hydrophobic patches for which only the shortest interactions is reported
