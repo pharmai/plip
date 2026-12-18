@@ -45,6 +45,27 @@ from plip.structure.records import (
 logger = logger.get_logger()
 
 
+# Standard amino-acid charge atoms used by PLIP's residue-based model.
+# This does not determine protonation or validate residue chemistry.
+_MMCIF_CHARGE_ATOMS = {
+    "ARG": frozenset(("NE", "NH1", "NH2")),
+    "HIS": frozenset(("ND1", "NE2")),
+    "LYS": frozenset(("NZ",)),
+    "ASP": frozenset(("OD1", "OD2")),
+    "GLU": frozenset(("OE1", "OE2")),
+}
+
+
+def _is_charge_sidechain_atom(residue, atom, direct_cif):
+    """Select a standard residue's charge atom for the input format."""
+    if not direct_cif:
+        return residue.GetAtomProperty(atom, 8)
+
+    residue_name = residue.GetName().strip().upper()
+    atom_name = residue.GetAtomID(atom).strip().upper()
+    return atom_name in _MMCIF_CHARGE_ATOMS.get(residue_name, ())
+
+
 class PDBParser:
     def __init__(self, pdbpath: str, as_string: bool) -> None:
         self.as_string = as_string
@@ -1236,7 +1257,7 @@ class BindingSite(Mol):
             a_contributing_orig_idx = []
             if res.GetName() in ('ARG', 'HIS', 'LYS'):  # Arginine, Histidine or Lysine have charged sidechains
                 for a in pybel.ob.OBResidueAtomIter(res):
-                    if a.GetType().startswith('N') and res.GetAtomProperty(a, 8) \
+                    if a.GetType().startswith('N') and _is_charge_sidechain_atom(res, a, self.complex.filetype == 'mcif') \
                             and not self.Mapper.mapid(a.GetIdx(), mtype='protein') in self.altconf:
                         a_contributing.append(pybel.Atom(a))
                         a_contributing_orig_idx.append(self.Mapper.mapid(a.GetIdx(), mtype='protein'))
@@ -1250,7 +1271,7 @@ class BindingSite(Mol):
                                                reschain=res.GetChain()))
             elif res.GetName() in ('GLU', 'ASP'):  # Aspartic or Glutamic Acid
                 for a in pybel.ob.OBResidueAtomIter(res):
-                    if a.GetType().startswith('O') and res.GetAtomProperty(a, 8) \
+                    if a.GetType().startswith('O') and _is_charge_sidechain_atom(res, a, self.complex.filetype == 'mcif') \
                             and not self.Mapper.mapid(a.GetIdx(), mtype='protein') in self.altconf:
                         a_contributing.append(pybel.Atom(a))
                         a_contributing_orig_idx.append(self.Mapper.mapid(a.GetIdx(), mtype='protein'))
@@ -1463,7 +1484,7 @@ class Ligand(Mol):
                 a_contributing_orig_idx = []
                 if res.GetName() in ('ARG', 'HIS', 'LYS'):  # Arginine, Histidine or Lysine have charged sidechains
                     for a in pybel.ob.OBResidueAtomIter(res):
-                        if a.GetType().startswith('N') and res.GetAtomProperty(a, 8) \
+                        if a.GetType().startswith('N') and _is_charge_sidechain_atom(res, a, self.complex.filetype == 'mcif') \
                                 and not self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid) in self.altconf:
                             a_contributing.append(pybel.Atom(a))
                             a_contributing_orig_idx.append(self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid))
@@ -1478,7 +1499,7 @@ class Ligand(Mol):
                         ))
                 elif res.GetName() in ('GLU', 'ASP'):  # Aspartic or Glutamic Acid
                     for a in pybel.ob.OBResidueAtomIter(res):
-                        if a.GetType().startswith('O') and res.GetAtomProperty(a, 8) \
+                        if a.GetType().startswith('O') and _is_charge_sidechain_atom(res, a, self.complex.filetype == 'mcif') \
                                 and not self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid) in self.altconf:
                             a_contributing.append(pybel.Atom(a))
                             a_contributing_orig_idx.append(self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid))
