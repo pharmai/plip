@@ -505,6 +505,10 @@ def main() -> None:
     except (ValueError, SyntaxError):
         parser.error("The --chains option must be in the format '[[A], [B, C]]'.")
 
+    # Chain ligands are peptides; do not canonicalize them.
+    if config.CHAINS:
+        config.NOPDBCANMAP = True
+
     # Make sure we have pymol with --pics and --pymol
     if config.PICS or config.PYMOL:
         try:

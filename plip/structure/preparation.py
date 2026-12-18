@@ -445,7 +445,7 @@ class LigandFinder:
         self.mapper.ligandmaps[lig.title] = mapold
         logger.debug('renumerated molecule generated')
 
-        if not config.NOPDBCANMAP:
+        if not config.NOPDBCANMAP and not config.CHAINS:
             atomorder = canonicalize(lig)
         else:
             atomorder = None
@@ -1290,6 +1290,12 @@ class BindingSite(Mol):
         This can be any main chain oxygen atom or oxygen, nitrogen and sulfur from specific amino acids"""
         a_set = []
         for res in pybel.ob.OBResidueIter(mol.OBMol):
+            if (
+                self.complex.filetype == "mcif"
+                and config.CHAINS is not None
+                and not residue_belongs_to_receptor(res, self.regions)
+            ):
+                continue
             restype, reschain, resnr = res.GetName().upper(), res.GetChain(), res.GetNum()
             if restype in ['ASP', 'GLU', 'SER', 'THR', 'TYR']:  # Look for oxygens here
                 for a in pybel.ob.OBResidueAtomIter(res):
@@ -1567,6 +1573,69 @@ class Ligand(Mol):
         return a_set
 
 
+def _validate_mmcif_chains(obmol, chains):
+    """Validate direct-CIF chain groups against Open Babel residues."""
+    if (
+        not isinstance(chains, (list, tuple))
+        or len(chains) != 2
+        or any(not isinstance(group, (list, tuple)) or not group for group in chains)
+        or any(
+            not isinstance(chain, str)
+            or not chain
+            or chain != chain.strip()
+            for group in chains
+            for chain in group
+        )
+    ):
+        raise ValueError(
+            "Direct mmCIF --chains requires non-empty receptor "
+            "and ligand chain groups"
+        )
+
+    receptor_chains, ligand_chains = chains
+
+    if (
+        len(set(receptor_chains)) != len(receptor_chains)
+        or len(set(ligand_chains)) != len(ligand_chains)
+    ):
+        raise ValueError("Direct mmCIF --chains contains duplicate chain IDs")
+
+    overlap = set(receptor_chains) & set(ligand_chains)
+    if overlap:
+        raise ValueError(
+            "Direct mmCIF receptor and ligand chains overlap: "
+            f"{sorted(overlap)}"
+        )
+
+    residues = list(pybel.ob.OBResidueIter(obmol))
+    receptor_available = {
+        res.GetChain()
+        for res in residues
+        if res.GetResidueProperty(0)
+    }
+    # Match getpeptides() with KEEPMOD disabled. Require a non-water
+    # residue with at least one heavy atom that can actually be extracted.
+    ligand_available = {
+        res.GetChain()
+        for res in residues
+        if not res.GetResidueProperty(9)
+        and not LigandFinder.is_het_residue(res)
+        and any(
+            atom.GetAtomicNum() != 1
+            for atom in pybel.ob.OBResidueAtomIter(res)
+        )
+    }
+
+    missing_receptors = set(receptor_chains) - receptor_available
+    missing_ligands = set(ligand_chains) - ligand_available
+    if missing_receptors or missing_ligands:
+        raise ValueError(
+            "Direct mmCIF --chains could not find eligible Open Babel "
+            f"chains: receptor={sorted(missing_receptors)}, "
+            f"ligand={sorted(missing_ligands)}"
+        )
+
+
 class PDBComplex:
     """Contains a collection of objects associated with a PDB complex, i.e. one or several ligands and their binding
     sites as well as information about the pliprofiler between them. Provides functions to load and prepare input files
@@ -1729,7 +1798,6 @@ class PDBComplex:
 
         if (
             config.INTRA is not None
-            or config.CHAINS is not None
             or config.REGIONS is not None
             or config.ALTLOC
             or config.DNARECEPTOR
@@ -1737,7 +1805,7 @@ class PDBComplex:
         ):
             raise ValueError(
                 "Direct mmCIF loading currently supports only default "
-                "small-molecule and experimental peptide-chain modes"
+                "small-molecule, peptide-chain and chain-pair modes"
             )
 
         cifpath = os.fsdecode(cifpath)
@@ -1764,6 +1832,9 @@ class PDBComplex:
                     f"Open Babel residue identifier collision: {key!r}"
                 )
             seen_residues.add(key)
+
+        if config.CHAINS is not None:
+            _validate_mmcif_chains(obmol, config.CHAINS)
 
         input_atoms = list(pybel.ob.OBMolAtomIter(obmol))
         for atom in input_atoms:
