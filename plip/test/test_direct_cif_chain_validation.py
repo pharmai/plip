@@ -112,6 +112,7 @@ class DirectCifChainValidationTests(unittest.TestCase):
         atoms = {}
         for index, res in enumerate(self.residues, start=1):
             res.GetName.return_value = "ASP"
+            res.GetAtomID.return_value = "OD1"
             res.GetNum.return_value = index
             res.GetAtomProperty.return_value = True
 

@@ -66,6 +66,44 @@ def _is_charge_sidechain_atom(residue, atom, direct_cif):
     return atom_name in _MMCIF_CHARGE_ATOMS.get(residue_name, ())
 
 
+# Candidate atoms for standard amino acids in direct mmCIF input.
+# Names alone do not establish protonation or actual metal coordination.
+_MMCIF_METAL_SIDECHAIN_ATOMS = {
+    "ASP": frozenset(("OD1", "OD2")),
+    "GLU": frozenset(("OE1", "OE2")),
+    "SER": frozenset(("OG",)),
+    "THR": frozenset(("OG1",)),
+    "TYR": frozenset(("OH",)),
+    "HIS": frozenset(("ND1", "NE2")),
+    "CYS": frozenset(("SG",)),
+}
+
+_STANDARD_AMINO_ACIDS = frozenset((
+    "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY",
+    "HIS", "ILE", "LEU", "LYS", "MET", "PHE", "PRO", "SER",
+    "THR", "TRP", "TYR", "VAL",
+))
+
+
+def _is_metal_sidechain_atom(residue, atom, direct_cif):
+    if not direct_cif:
+        return residue.GetAtomProperty(atom, 8)
+    name = residue.GetName().strip().upper()
+    atom_name = residue.GetAtomID(atom).strip().upper()
+    return atom_name in _MMCIF_METAL_SIDECHAIN_ATOMS.get(name, ())
+
+
+def _is_metal_mainchain_atom(residue, atom, direct_cif):
+    if not direct_cif:
+        return residue.GetAtomProperty(atom, 2)
+    name = residue.GetName().strip().upper()
+    atom_name = residue.GetAtomID(atom).strip().upper()
+    return (
+        name in _STANDARD_AMINO_ACIDS
+        and atom_name in ("O", "OXT")
+    )
+
+
 class PDBParser:
     def __init__(self, pdbpath: str, as_string: bool) -> None:
         self.as_string = as_string
@@ -1316,7 +1354,7 @@ class BindingSite(Mol):
             restype, reschain, resnr = res.GetName().upper(), res.GetChain(), res.GetNum()
             if restype in ['ASP', 'GLU', 'SER', 'THR', 'TYR']:  # Look for oxygens here
                 for a in pybel.ob.OBResidueAtomIter(res):
-                    if a.GetType().startswith('O') and res.GetAtomProperty(a, 8) \
+                    if a.GetType().startswith('O') and _is_metal_sidechain_atom(res, a, self.complex.filetype == 'mcif') \
                             and not self.Mapper.mapid(a.GetIdx(), mtype='protein') in self.altconf:
                         atom_orig_idx = self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid)
                         a_set.append(ProteinMetalBinding(
@@ -1325,7 +1363,7 @@ class BindingSite(Mol):
                             location='protein.sidechain'))
             if restype == 'HIS':  # Look for nitrogen here
                 for a in pybel.ob.OBResidueAtomIter(res):
-                    if a.GetType().startswith('N') and res.GetAtomProperty(a, 8) \
+                    if a.GetType().startswith('N') and _is_metal_sidechain_atom(res, a, self.complex.filetype == 'mcif') \
                             and not self.Mapper.mapid(a.GetIdx(), mtype='protein') in self.altconf:
                         atom_orig_idx = self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid)
                         a_set.append(ProteinMetalBinding(
@@ -1334,7 +1372,7 @@ class BindingSite(Mol):
                             location='protein.sidechain'))
             if restype == 'CYS':  # Look for sulfur here
                 for a in pybel.ob.OBResidueAtomIter(res):
-                    if a.GetType().startswith('S') and res.GetAtomProperty(a, 8) \
+                    if a.GetType().startswith('S') and _is_metal_sidechain_atom(res, a, self.complex.filetype == 'mcif') \
                             and not self.Mapper.mapid(a.GetIdx(), mtype='protein') in self.altconf:
                         atom_orig_idx = self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid)
                         a_set.append(ProteinMetalBinding(
@@ -1342,7 +1380,7 @@ class BindingSite(Mol):
                             restype=restype, resnr=resnr, reschain=reschain,
                             location='protein.sidechain'))
             for a in pybel.ob.OBResidueAtomIter(res):  # All main chain oxygens
-                if a.GetType().startswith('O') and res.GetAtomProperty(a, 2) \
+                if a.GetType().startswith('O') and _is_metal_mainchain_atom(res, a, self.complex.filetype == 'mcif') \
                         and not self.Mapper.mapid(a.GetIdx(), mtype='protein') in self.altconf and restype != 'HOH':
                     atom_orig_idx = self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid)
                     a_set.append(ProteinMetalBinding(
