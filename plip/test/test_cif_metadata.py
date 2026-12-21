@@ -127,6 +127,37 @@ class MetadataTests(unittest.TestCase):
         codes = {i.code for i in cm.check_supported(self.read())}
         self.assertNotIn("HETATM_STANDARD_RESIDUE", codes)
 
+    def test_chain_request_consistent_polymer_chain_is_accepted(self):
+        self.assertEqual(cm.check_chain_request(self.read(), ["A"]), [])
+
+    def test_chain_request_for_non_polymer_chain_is_refused(self):
+        issues = cm.check_chain_request(self.read(), ["B"])
+        self.assertEqual([(i.code, i.severity) for i in issues],
+                         [("CHAIN_REQUEST_UNKNOWN", "error")])
+
+    def test_chain_request_refused_when_label_and_author_are_swapped(self):
+        rows = (
+            "ATOM   1 N  N  . GLY A 1 ? 0.000 0.000 0.000 10 GLY B N 1\n"
+            "ATOM   2 N  N  . GLY B 1 ? 3.000 0.000 0.000 10 GLY A N 1\n")
+        m = self.read(rows)
+        for chain in ("A", "B"):
+            issues = cm.check_chain_request(m, [chain])
+            self.assertEqual([(i.code, i.severity) for i in issues],
+                             [("CHAIN_REQUEST_AMBIGUOUS", "error")])
+
+    def test_short_non_nucleotide_names_are_info(self):
+        found = [i for i in cm.check_supported(self.read())
+                 if i.code == "OB_RESIDUE_NAME_UNRECOGNIZED"]
+        self.assertEqual([i.severity for i in found], ["info"])  # ZN, CA
+
+    def test_short_nucleotide_names_are_warning(self):
+        rows = ROWS + ("ATOM   5 P  P  . DA  D 1 ? 20.000 0.000 0.000 "
+                       "1 DA  D P  1\n")
+        found = [i for i in cm.check_supported(self.read(rows))
+                 if i.code == "OB_RESIDUE_NAME_UNRECOGNIZED"]
+        self.assertEqual(sorted(i.severity for i in found),
+                         ["info", "warning"])
+
     def test_polymer_chain_divergence(self):
         rows = ROWS.replace("445  GLY A", "445  GLY X")
         codes = {i.code for i in cm.check_supported(self.read(rows))}
@@ -295,6 +326,41 @@ class FixtureTests(unittest.TestCase):
         self.assertIn("POLYMER_NUMBERING_DIVERGES", codes)  # ACE 1 vs 0
         self.assertIn("HETERO_CHAIN_ID_DIVERGES", codes)    # waters D-F vs A-C
         self.assertNotIn("POLYMER_CHAIN_ID_DIVERGES", codes)
+
+    def _validate(self, name, chains=()):
+        from openbabel import pybel
+        if "mcif" not in pybel.informats:
+            self.skipTest("mcif unavailable")
+        path = CIF_DIR / name
+        if not path.is_file():
+            self.skipTest("fixture missing")
+        mol = next(pybel.readfile("mcif", str(path)))
+        return cm.validate_direct_cif(path, mol.OBMol, chains)
+
+    def test_validate_refuses_openbabel_atomic_number_zero(self):
+        for name in ("1C7K.cif", "1J2X.cif"):
+            with self.subTest(name):
+                with self.assertRaises(cm.UnsupportedCifError) as ctx:
+                    self._validate(name)
+                self.assertIn("OB_ELEMENT_UNRECOGNIZED",
+                              {i.code for i in ctx.exception.issues})
+
+    def test_validate_accepts_1cos_with_consistent_chains(self):
+        _, issues = self._validate("1COS.cif", ["A", "B", "C"])
+        self.assertFalse([i for i in issues if i.severity == "error"])
+
+    @fixture("1J2X.cif")
+    def test_1j2x_short_names_only_info(self):
+        m = cm.read_cif_metadata(CIF_DIR / "1J2X.cif")
+        sev = {i.severity for i in cm.check_supported(m)
+               if i.code == "OB_RESIDUE_NAME_UNRECOGNIZED"}
+        self.assertEqual(sev, {"info"})  # ZN
+
+    @fixture("1COS.cif")
+    def test_1cos_has_no_short_names(self):
+        m = cm.read_cif_metadata(CIF_DIR / "1COS.cif")
+        codes = {i.code for i in cm.check_supported(m)}
+        self.assertNotIn("OB_RESIDUE_NAME_UNRECOGNIZED", codes)
 
     def _ob_mapping(self, name):
         from openbabel import pybel

@@ -1,0 +1,729 @@
+"""Read-only mmCIF metadata and validation layer (experimental).
+
+Reports what the CIF says and where it disagrees with Open Babel.
+It does NOT repair anything and does NOT validate bond orders,
+protonation, aromaticity or interactions.
+"""
+from __future__ import annotations
+
+import math
+import sys
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from typing import Mapping, Sequence
+
+import gemmi
+from gemmi import cif
+
+COORD_TOL = 0.002  # matches the existing comparison harness
+NUCLEOTIDE_NAMES = frozenset(
+    "DA DC DG DT DU DI A C G T U I".split())
+IDENTITY_SYMMETRY = (None, "1_555")
+STANDARD_AMINO_ACIDS = frozenset((
+    "ALA ARG ASN ASP CYS GLN GLU GLY HIS ILE LEU LYS MET PHE PRO SER "
+    "THR TRP TYR VAL").split())
+
+
+class UnsupportedCifError(ValueError):
+    def __init__(self, issues):
+        self.issues = tuple(issues)
+        shown = "; ".join(f"{i.code}: {i.message}" for i in self.issues[:5])
+        more = f" (+{len(self.issues) - 5} more)" if len(self.issues) > 5 else ""
+        super().__init__(shown + more)
+
+
+@dataclass(frozen=True)
+class Issue:
+    severity: str  # "error" | "warning" | "info"
+    code: str
+    message: str
+    ref: object = None
+
+
+@dataclass(frozen=True)
+class SupportPolicy:
+    allow_multiple_models: bool = False
+    allow_altlocs: bool = False
+    allow_insertion_codes: bool = False
+
+
+STRICT_V1 = SupportPolicy()
+
+
+@dataclass(frozen=True)
+class CifAtom:
+    row: int                    # 0-based index in the whole _atom_site loop
+    atom_site_id: str
+    model: int
+    group: str
+    type_symbol: str            # raw token
+    atomic_num: int             # 0 = Gemmi could not resolve it
+    label_atom: str
+    label_alt: str | None
+    label_comp: str
+    label_asym: str
+    label_seq: int | None
+    auth_atom: str
+    auth_comp: str
+    auth_asym: str
+    auth_seq: int | None
+    ins_code: str | None
+    xyz: tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class CifAtomRef:
+    label_asym: str | None
+    label_comp: str | None
+    label_seq: int | None
+    label_atom: str | None
+    alt: str | None
+    ins_code: str | None
+    auth_asym: str | None
+    auth_comp: str | None
+    auth_seq: int | None
+    symmetry: str | None
+
+
+@dataclass(frozen=True)
+class CifLink:
+    conn_id: str
+    conn_type: str
+    kind: str                   # "covalent" | "metal_coordination" | "other"
+    ptnr1: CifAtomRef
+    ptnr2: CifAtomRef
+    distance: float | None
+
+
+@dataclass(frozen=True)
+class CifModres:
+    label_comp: str | None
+    auth_comp: str | None
+    auth_asym: str | None
+    auth_seq: int | None
+    ins_code: str | None
+    parent_comp: str | None
+
+
+@dataclass(frozen=True)
+class CifMetadata:
+    path: str
+    models: tuple[int, ...]
+    selected_model: int
+    atoms: tuple[CifAtom, ...]          # selected model only
+    links: tuple[CifLink, ...]
+    modres: tuple[CifModres, ...]
+    altlocs: Mapping[str, tuple[CifAtom, ...]]
+    issues: tuple[Issue, ...]
+
+
+@dataclass(frozen=True)
+class ObAtomView:
+    idx: int
+    atomic_num: int
+    resname: str
+    atom_name: str
+    chain: str
+    resnum: int
+    xyz: tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class AtomMapping:
+    matched: Mapping[int, int]          # CifAtom.row -> OB idx
+    unmatched_cif: tuple[int, ...]
+    unmatched_ob: tuple[int, ...]
+    ambiguous: Mapping[int, tuple[int, ...]]
+    ob_identifier_basis: Mapping[str, Mapping[str, int]]
+    issues: tuple[Issue, ...]
+    used_row_order: bool
+
+
+# ---------------------------------------------------------------- reading
+def _column(block, tag):
+    col = block.find_values(tag)
+    if len(col) == 0:
+        return None
+    return [None if v in ("?", ".") else cif.as_string(v) for v in col]
+
+
+def _int(value, what):
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise ValueError(f"non-integer {what}: {value!r}") from exc
+
+
+def _element_number(symbol):
+    try:
+        return int(gemmi.Element(symbol).atomic_number)
+    except (RuntimeError, ValueError, TypeError):
+        return 0
+
+
+def _is_metal(atomic_num):
+    try:
+        return bool(gemmi.Element(atomic_num).is_metal)
+    except (RuntimeError, ValueError, TypeError, AttributeError):
+        return False
+
+
+_ATOM_FIELDS = (
+    "group_PDB", "id", "type_symbol", "label_atom_id", "label_alt_id",
+    "label_comp_id", "label_asym_id", "label_seq_id", "pdbx_PDB_ins_code",
+    "Cartn_x", "Cartn_y", "Cartn_z", "auth_seq_id", "auth_comp_id",
+    "auth_asym_id", "auth_atom_id", "pdbx_PDB_model_num",
+)
+_ATOM_REQUIRED = (
+    "id", "type_symbol", "label_atom_id", "label_comp_id", "label_asym_id",
+    "Cartn_x", "Cartn_y", "Cartn_z",
+)
+
+
+def _read_atoms(block, issues):
+    cols = {f: _column(block, "_atom_site." + f) for f in _ATOM_FIELDS}
+    if cols["id"] is None:
+        raise ValueError("no _atom_site.id column (empty or missing _atom_site)")
+    n = len(cols["id"])
+    for f in _ATOM_REQUIRED:
+        if cols[f] is None or len(cols[f]) != n:
+            raise ValueError(f"_atom_site.{f} missing or wrong length")
+    absent = [f for f in ("auth_asym_id", "auth_comp_id", "auth_seq_id",
+                          "auth_atom_id") if cols[f] is None]
+    if absent:
+        issues.append(Issue(
+            "warning", "AUTH_IDS_ABSENT",
+            f"_atom_site columns {absent} absent; label_* values used instead"))
+
+    def val(field, i):
+        col = cols[field]
+        return None if col is None else col[i]
+
+    atoms = []
+    for i in range(n):
+        label_atom, label_comp = val("label_atom_id", i), val("label_comp_id", i)
+        label_asym = val("label_asym_id", i)
+        label_seq = _int(val("label_seq_id", i), "label_seq_id")
+        if None in (label_atom, label_comp, label_asym):
+            raise ValueError(f"_atom_site row {i}: null required identifier")
+        try:
+            xyz = tuple(float(val(f, i)) for f in ("Cartn_x", "Cartn_y", "Cartn_z"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"_atom_site row {i}: bad coordinates") from exc
+        raw_symbol = val("type_symbol", i) or ""
+        atoms.append(CifAtom(
+            row=i,
+            atom_site_id=val("id", i),
+            model=_int(val("pdbx_PDB_model_num", i) or "1", "model number"),
+            group=val("group_PDB", i) or "",
+            type_symbol=raw_symbol,
+            atomic_num=_element_number(raw_symbol),
+            label_atom=label_atom,
+            label_alt=val("label_alt_id", i),
+            label_comp=label_comp,
+            label_asym=label_asym,
+            label_seq=label_seq,
+            auth_atom=val("auth_atom_id", i) or label_atom,
+            auth_comp=val("auth_comp_id", i) or label_comp,
+            auth_asym=val("auth_asym_id", i) or label_asym,
+            auth_seq=(_int(val("auth_seq_id", i), "auth_seq_id")
+                      if cols["auth_seq_id"] is not None else label_seq),
+            ins_code=val("pdbx_PDB_ins_code", i),
+            xyz=xyz,
+        ))
+    return atoms
+
+
+def _classify(conn_type):
+    t = conn_type.lower()
+    if t.startswith(("covale", "disulf")):
+        return "covalent"
+    if t.startswith("metalc"):
+        return "metal_coordination"
+    return "other"
+
+
+def _read_links(block):
+    def col(name):
+        return _column(block, "_struct_conn." + name)
+
+    ids, types = col("id"), col("conn_type_id")
+    if ids is None or types is None:
+        return []
+
+    def ref_cols(p):
+        names = {
+            "label_asym": f"{p}_label_asym_id", "label_comp": f"{p}_label_comp_id",
+            "label_seq": f"{p}_label_seq_id", "label_atom": f"{p}_label_atom_id",
+            "alt": f"pdbx_{p}_label_alt_id", "ins": f"pdbx_{p}_PDB_ins_code",
+            "auth_asym": f"{p}_auth_asym_id", "auth_comp": f"{p}_auth_comp_id",
+            "auth_seq": f"{p}_auth_seq_id", "symmetry": f"{p}_symmetry",
+        }
+        return {k: col(v) for k, v in names.items()}
+
+    c1, c2, dist = ref_cols("ptnr1"), ref_cols("ptnr2"), col("pdbx_dist_value")
+
+    def ref(c, i):
+        g = lambda k: None if c[k] is None else c[k][i]
+        return CifAtomRef(
+            g("label_asym"), g("label_comp"), _int(g("label_seq"), "link seq"),
+            g("label_atom"), g("alt"), g("ins"), g("auth_asym"), g("auth_comp"),
+            _int(g("auth_seq"), "link auth seq"), g("symmetry"))
+
+    return [
+        CifLink(ids[i], types[i] or "", _classify(types[i] or ""),
+                ref(c1, i), ref(c2, i),
+                float(dist[i]) if dist and dist[i] else None)
+        for i in range(len(ids))
+    ]
+
+
+def _read_modres(block):
+    def col(name):
+        return _column(block, "_pdbx_struct_mod_residue." + name)
+
+    comps = col("label_comp_id")
+    if comps is None:
+        return []
+    auth_comp, asym, seq = col("auth_comp_id"), col("auth_asym_id"), col("auth_seq_id")
+    ins, parent = col("PDB_ins_code"), col("parent_comp_id")
+    pick = lambda c, i: None if c is None else c[i]
+    return [CifModres(comps[i], pick(auth_comp, i), pick(asym, i),
+                      _int(pick(seq, i), "modres seq"), pick(ins, i),
+                      pick(parent, i)) for i in range(len(comps))]
+
+
+def read_cif_metadata(path, model: int = 1) -> CifMetadata:
+    try:
+        block = cif.read(str(path)).sole_block()
+    except (RuntimeError, ValueError, OSError) as exc:
+        raise ValueError(f"cannot read mmCIF {path}: {exc}") from exc
+
+    issues: list[Issue] = []
+    all_atoms = _read_atoms(block, issues)
+    models = tuple(sorted({a.model for a in all_atoms}))
+    if model not in models:
+        raise ValueError(f"model {model} not in file (models: {models})")
+    atoms = tuple(a for a in all_atoms if a.model == model)
+
+    for a in atoms:
+        if a.atomic_num == 0:
+            issues.append(Issue(
+                "error", "CIF_ELEMENT_UNRECOGNIZED",
+                f"row {a.row} id {a.atom_site_id}: type_symbol "
+                f"{a.type_symbol!r} not recognised by Gemmi", a))
+
+    altlocs = defaultdict(list)
+    for a in atoms:
+        if a.label_alt:
+            altlocs[a.label_alt].append(a)
+
+    return CifMetadata(
+        str(path), models, model, atoms, tuple(_read_links(block)),
+        tuple(_read_modres(block)),
+        {k: tuple(v) for k, v in altlocs.items()}, tuple(issues))
+
+
+# ------------------------------------------------------------ policy checks
+def _atom_index(atoms):
+    index = defaultdict(list)
+    for a in atoms:
+        index[(a.auth_asym, a.auth_seq, a.ins_code or "", a.label_comp,
+               a.label_atom)].append(a)
+    return index
+
+
+def _resolve(ref, index):
+    key = (ref.auth_asym or ref.label_asym, ref.auth_seq, ref.ins_code or "",
+           ref.label_comp, ref.label_atom)
+    hits = index.get(key, [])
+    if ref.alt:
+        hits = [a for a in hits if a.label_alt == ref.alt]
+    return hits
+
+
+def expected_ob_chains(meta: CifMetadata) -> dict[str, str]:
+    """label_asym_id -> chain letter Open Babel's mcif reader should assign.
+
+    mmcifformat.cpp numbers each new label_asym_id in order of first
+    appearance and OBResidue::SetChainNum stores 'A' + n - 1. The label text
+    itself is never used. Beyond 26 asyms the result is not a letter.
+    """
+    order = {}
+    for a in meta.atoms:
+        if a.label_asym not in order:
+            order[a.label_asym] = len(order) + 1
+    return {k: chr(ord("A") + n - 1) for k, n in order.items()}
+
+
+def check_supported(meta: CifMetadata, policy: SupportPolicy = STRICT_V1):
+    out = list(meta.issues)
+
+    def add(sev, code, msg, ref=None):
+        out.append(Issue(sev, code, msg, ref))
+
+    sev = lambda allowed: "warning" if allowed else "error"
+
+    if len(meta.models) > 1:
+        add(sev(policy.allow_multiple_models), "MULTIPLE_MODELS",
+            f"models {meta.models}; Open Babel's mcif model handling is unverified")
+    if meta.altlocs:
+        add(sev(policy.allow_altlocs), "ALTLOC_PRESENT",
+            f"altlocs {sorted(meta.altlocs)}; direct-CIF path sets altconf=[]")
+    ins = sorted({a.ins_code for a in meta.atoms if a.ins_code})
+    if ins:
+        add(sev(policy.allow_insertion_codes), "INSERTION_CODE_PRESENT",
+            f"insertion codes {ins}; PLIP identity is (chain, number)")
+    multi = sorted({a.auth_asym for a in meta.atoms if len(a.auth_asym) != 1})
+    if multi:
+        add("error", "CHAIN_ID_MULTICHAR", f"multi-character chain ids {multi}")
+
+    # Open Babel's mcif reader was observed to use label_* identifiers for
+    # polymer residues (and label_asym_id for hetero chains) in three
+    # fixtures. Flag entries where label and author identifiers differ.
+    poly = [a for a in meta.atoms if a.label_seq is not None]
+    if any(a.label_asym != a.auth_asym for a in poly):
+        add("warning", "POLYMER_CHAIN_ID_DIVERGES",
+            "polymer label_asym_id differs from auth_asym_id; Open Babel "
+            "chain IDs may not match author chain IDs")
+    if any(a.label_seq != a.auth_seq for a in poly):
+        add("warning", "POLYMER_NUMBERING_DIVERGES",
+            "polymer label_seq_id differs from auth_seq_id; Open Babel "
+            "residue numbers followed label numbering in tested fixtures")
+    if any(a.label_seq is None and a.label_asym != a.auth_asym
+           for a in meta.atoms):
+        add("info", "HETERO_CHAIN_ID_DIVERGES",
+            "hetero/water label_asym_id differs from auth_asym_id")
+
+    ob_chains = expected_ob_chains(meta)
+    if len(ob_chains) > 26:
+        add("error", "OB_CHAIN_ORDINAL_OVERFLOW",
+            f"{len(ob_chains)} label asyms; Open Babel chain letters are "
+            "ordinals and run past 'Z'")
+    moved = {k: v for k, v in ob_chains.items() if k != v}
+    if moved:
+        add("warning", "OB_CHAIN_ORDINAL_DIFFERS",
+            "Open Babel chain letters follow first appearance of "
+            f"label_asym_id, not its text; label -> Open Babel: {moved}")
+    het_std = sorted({a.label_comp for a in meta.atoms
+                      if a.group == "HETATM"
+                      and a.label_comp in STANDARD_AMINO_ACIDS})
+    if het_std:
+        add("warning", "HETATM_STANDARD_RESIDUE",
+            f"HETATM rows named {het_std}; Open Babel's mcif reader ignores "
+            "group_PDB, so PLIP will treat them as receptor residues")
+
+    # Open Babel's GetResidueNumber needs a name longer than 2 characters;
+    # shorter label_comp_id values (DA, DC, ZN, CA ...) get the UNK key.
+    short = sorted({a.label_comp for a in meta.atoms
+                    if len(a.label_comp) < 3})
+    short_nuc = [n for n in short if n.upper() in NUCLEOTIDE_NAMES]
+    short_other = [n for n in short if n.upper() not in NUCLEOTIDE_NAMES]
+    if short_nuc:
+        add("warning", "OB_RESIDUE_NAME_UNRECOGNIZED",
+            f"nucleotide names {short_nuc} are shorter than 3 characters; "
+            "Open Babel gives them the UNK key, so they are not recognised "
+            "as nucleic acid and are ligand candidates in default mode")
+    if short_other:
+        add("info", "OB_RESIDUE_NAME_UNRECOGNIZED",
+            f"residue names {short_other} are shorter than 3 characters; "
+            "Open Babel gives them the UNK key")
+
+    residues = defaultdict(set)
+    for a in meta.atoms:
+        residues[(a.auth_asym, a.auth_seq, a.ins_code)].add(
+            (a.label_comp, a.label_asym))
+    for key, ids in residues.items():
+        if len(ids) > 1:
+            add("error", "RESIDUE_KEY_COLLISION",
+                f"author residue {key} maps to {sorted(ids)}")
+
+    if meta.modres:
+        add("warning", "MODRES_PRESENT",
+            f"{len(meta.modres)} modified residue(s) declared; not interpreted")
+
+    index = _atom_index(meta.atoms)
+    for link in meta.links:
+        found = []
+        for ref in (link.ptnr1, link.ptnr2):
+            hits = _resolve(ref, index)
+            if len(hits) != 1:
+                add("error", "LINK_UNRESOLVED",
+                    f"{link.conn_id}: {len(hits)} atoms match "
+                    f"{ref.auth_asym}/{ref.label_comp}/{ref.auth_seq}/"
+                    f"{ref.label_atom}", link)
+            found.append(hits[0] if len(hits) == 1 else None)
+
+        if (link.ptnr1.symmetry not in IDENTITY_SYMMETRY
+                or link.ptnr2.symmetry not in IDENTITY_SYMMETRY):
+            add("warning", "LINK_SYMMETRY",
+                f"{link.conn_id} ({link.conn_type}) involves a symmetry mate "
+                f"({link.ptnr1.symmetry}, {link.ptnr2.symmetry}); partner is "
+                "not in the coordinate set PLIP sees", link)
+
+        if link.kind == "metal_coordination":
+            add("info", "LINK_METAL", f"{link.conn_id}: metal coordination", link)
+        elif link.kind == "covalent":
+            comps = {link.ptnr1.label_comp, link.ptnr2.label_comp}
+            if comps - STANDARD_AMINO_ACIDS:
+                add("warning", "LINK_COVALENT_LIGAND",
+                    f"{link.conn_id}: covalent link touches {sorted(comps)}; "
+                    "direct-CIF path has covalent=[]", link)
+
+        if all(found):
+            metal = [_is_metal(a.atomic_num) for a in found]
+            if link.kind == "covalent" and any(metal):
+                add("warning", "LINK_KIND_ELEMENT_MISMATCH",
+                    f"{link.conn_id}: covalent link to a metal", link)
+            if link.kind == "metal_coordination" and not any(metal):
+                add("warning", "LINK_KIND_ELEMENT_MISMATCH",
+                    f"{link.conn_id}: metalc link without a metal", link)
+    return out
+
+
+def author_to_ob_chains(meta: CifMetadata) -> dict[str, tuple[str, ...]]:
+    """Polymer author chain ID -> Open Babel chain letter(s)."""
+    ob = expected_ob_chains(meta)
+    out = defaultdict(set)
+    for a in meta.atoms:
+        if a.label_seq is not None:
+            out[a.auth_asym].add(ob[a.label_asym])
+    return {k: tuple(sorted(v)) for k, v in out.items()}
+
+
+def check_chain_request(meta: CifMetadata, requested) -> list[Issue]:
+    """Accept a requested chain ID only if it means the same polymer chain
+    as an author ID and as an Open Babel chain letter. PLIP passes requested
+    IDs straight to Open Babel's letters, so anything else could silently
+    select a different chain than the user intended."""
+    ob = expected_ob_chains(meta)
+    polymer_authors = defaultdict(set)  # Open Babel letter -> author IDs
+    for a in meta.atoms:
+        if a.label_seq is not None:
+            polymer_authors[ob[a.label_asym]].add(a.auth_asym)
+    by_author = author_to_ob_chains(meta)
+    issues = []
+    for r in requested:
+        as_author = by_author.get(r, ())
+        as_ob = polymer_authors.get(r, set())
+        if as_author == (r,) and as_ob == {r}:
+            continue
+        if not as_author and not as_ob:
+            issues.append(Issue(
+                "error", "CHAIN_REQUEST_UNKNOWN",
+                f"chain {r!r} is not a polymer chain in this file", r))
+        else:
+            issues.append(Issue(
+                "error", "CHAIN_REQUEST_AMBIGUOUS",
+                f"chain {r!r}: as an author ID it is Open Babel chain "
+                f"{list(as_author) or 'none'}; as an Open Babel chain it is "
+                f"author chain {sorted(as_ob) or 'none'}. PLIP would use the "
+                "Open Babel meaning, so this request is refused", r))
+    return issues
+
+
+def validate_direct_cif(path, obmol, requested_chains=(),
+                        policy: SupportPolicy = STRICT_V1):
+    """Metadata checks + Open Babel mapping + chain-request check.
+
+    Call BEFORE AddPolarHydrogens. Raises UnsupportedCifError on any
+    error-severity issue (including Open Babel atomic number 0). Returns
+    (metadata, issues) so callers can log warnings. Does not validate
+    bond orders, protonation, aromaticity or interactions.
+    """
+    meta = read_cif_metadata(path)
+    issues = list(check_supported(meta, policy))
+    issues += map_to_openbabel(meta, extract_ob_atoms(obmol)).issues
+    issues += check_chain_request(meta, list(requested_chains))
+    raise_if_errors(issues)
+    return meta, issues
+
+
+def raise_if_errors(issues):
+    errors = [i for i in issues if i.severity == "error"]
+    if errors:
+        raise UnsupportedCifError(errors)
+
+
+# ----------------------------------------------------- Open Babel mapping
+def extract_ob_atoms(obmol) -> list[ObAtomView]:
+    """Call BEFORE AddPolarHydrogens so added H never count as unmatched."""
+    from openbabel import openbabel as ob  # the only Open Babel touchpoint
+
+    views = []
+    for atom in ob.OBMolAtomIter(obmol):
+        res = atom.GetResidue()
+        views.append(ObAtomView(
+            atom.GetIdx(), atom.GetAtomicNum(),
+            res.GetName().strip().upper() if res else "",
+            res.GetAtomID(atom).strip().upper() if res else "",
+            str(res.GetChain()).strip() if res else "",
+            int(res.GetNum()) if res else 0,
+            (atom.GetX(), atom.GetY(), atom.GetZ())))
+    return views
+
+
+def _compatible(a: CifAtom, o: ObAtomView, tol):
+    return (o.resname in (a.label_comp.upper(), a.auth_comp.upper())
+            and o.atom_name in (a.label_atom.upper(), a.auth_atom.upper())
+            and math.dist(a.xyz, o.xyz) <= tol)
+
+
+def _match_by_content(atoms, ob_atoms, tol):
+    by_name = defaultdict(list)
+    for o in ob_atoms:
+        by_name[o.atom_name].append(o)
+    proposed, ambiguous = {}, {}
+    for a in atoms:
+        names = {a.label_atom.upper(), a.auth_atom.upper()}
+        cands = {o.idx: o for n in names for o in by_name.get(n, ())
+                 if _compatible(a, o, tol)}
+        if len(cands) == 1:
+            proposed[a.row] = next(iter(cands))
+        elif len(cands) > 1:
+            ambiguous[a.row] = tuple(sorted(cands))
+    uses = Counter(proposed.values())
+    matched = {}
+    for row, idx in proposed.items():
+        if uses[idx] == 1:
+            matched[row] = idx
+        else:
+            ambiguous[row] = (idx,)  # many CIF atoms -> one OB atom
+    return matched, ambiguous
+
+
+def _basis(atoms_by_row, matched, ob_by_idx):
+    def tag(ob_value, candidates):
+        hits = sorted(k for k, v in candidates.items()
+                      if v is not None and v == ob_value)
+        return "+".join(hits) or "neither"
+
+    counts = {"chain": Counter(), "resnum": Counter(), "atom_name": Counter()}
+    for row, idx in matched.items():
+        a, o = atoms_by_row[row], ob_by_idx[idx]
+        counts["chain"][tag(o.chain, {"auth": a.auth_asym, "label": a.label_asym})] += 1
+        counts["resnum"][tag(o.resnum, {"auth": a.auth_seq, "label": a.label_seq})] += 1
+        counts["atom_name"][tag(o.atom_name, {"auth": a.auth_atom.upper(),
+                                              "label": a.label_atom.upper()})] += 1
+    return {k: dict(v) for k, v in counts.items()}
+
+
+def map_to_openbabel(meta: CifMetadata, ob_atoms: Sequence[ObAtomView],
+                     tol: float = COORD_TOL) -> AtomMapping:
+    atoms = meta.atoms
+    ob_by_idx = {o.idx: o for o in ob_atoms}
+    ordered = (len(atoms) == len(ob_atoms)
+               and all(_compatible(a, o, tol) for a, o in zip(atoms, ob_atoms)))
+    if ordered:
+        matched, ambiguous = {a.row: o.idx for a, o in zip(atoms, ob_atoms)}, {}
+    else:
+        matched, ambiguous = _match_by_content(atoms, ob_atoms, tol)
+
+    atoms_by_row = {a.row: a for a in atoms}
+    unmatched_cif = tuple(a.row for a in atoms
+                          if a.row not in matched and a.row not in ambiguous)
+    used = set(matched.values())
+    unmatched_ob = tuple(o.idx for o in ob_atoms if o.idx not in used)
+
+    issues = []
+    for row in unmatched_cif:
+        a = atoms_by_row[row]
+        issues.append(Issue("error", "ATOM_UNMATCHED",
+                            f"CIF id {a.atom_site_id} {a.label_comp} {a.label_atom} "
+                            "has no Open Babel counterpart", a))
+    for row, cands in ambiguous.items():
+        a = atoms_by_row[row]
+        issues.append(Issue("error", "ATOM_AMBIGUOUS",
+                            f"CIF id {a.atom_site_id} maps to OB {cands}", a))
+    for idx in unmatched_ob:
+        issues.append(Issue("error", "OB_ATOM_UNMATCHED",
+                            f"OB atom {idx} has no CIF counterpart "
+                            "(added H? call before AddPolarHydrogens)",
+                            ob_by_idx[idx]))
+    for row, idx in matched.items():
+        a, o = atoms_by_row[row], ob_by_idx[idx]
+        if o.atomic_num == 0:
+            issues.append(Issue(
+                "error", "OB_ELEMENT_UNRECOGNIZED",
+                f"CIF id {a.atom_site_id} {a.label_comp} {a.label_atom} "
+                f"(type_symbol {a.type_symbol!r}, Z={a.atomic_num}): "
+                "Open Babel atomic number 0", a))
+        elif a.atomic_num and o.atomic_num != a.atomic_num:
+            issues.append(Issue(
+                "error", "ELEMENT_MISMATCH",
+                f"CIF id {a.atom_site_id}: Z={a.atomic_num} vs Open Babel "
+                f"Z={o.atomic_num}", a))
+
+    expected = expected_ob_chains(meta)
+    seen_chain = set()
+    for row, idx in matched.items():
+        a, o = atoms_by_row[row], ob_by_idx[idx]
+        want = expected[a.label_asym]
+        key = (a.label_asym, want, o.chain)
+        if o.chain != want and key not in seen_chain:
+            seen_chain.add(key)
+            issues.append(Issue(
+                "warning", "OB_CHAIN_UNEXPECTED",
+                f"label_asym {a.label_asym!r}: expected Open Babel chain "
+                f"{want!r} (first-appearance ordinal), got {o.chain!r}", a))
+
+    # PLIP identity is Open Babel's (chain, resnum). Observed: hetero residues
+    # all get resnum 0, so every water in a chain collapses into one Open
+    # Babel residue. Report any (chain, resnum) holding several CIF residues.
+    groups = defaultdict(set)
+    for row, idx in matched.items():
+        a, o = atoms_by_row[row], ob_by_idx[idx]
+        groups[(o.chain, o.resnum)].add(
+            (a.label_asym, a.label_seq, a.auth_asym, a.auth_seq,
+             a.ins_code or "", a.label_comp))
+    for (chain, num), keys in sorted(groups.items()):
+        if len(keys) > 1:
+            comps = {k[5] for k in keys}
+            sev = "warning" if comps == {"HOH"} else "error"
+            issues.append(Issue(
+                sev, "OB_RESIDUE_MERGES_CIF_RESIDUES",
+                f"Open Babel residue ({chain!r}, {num}) contains "
+                f"{len(keys)} distinct CIF residues ({sorted(comps)})",
+                (chain, num)))
+
+    return AtomMapping(matched, unmatched_cif, unmatched_ob, ambiguous,
+                       _basis(atoms_by_row, matched, ob_by_idx),
+                       tuple(issues), ordered)
+
+
+if __name__ == "__main__":  # python3 -m plip.structure.cif_metadata FILE.cif
+    meta = read_cif_metadata(sys.argv[1])
+    issues = check_supported(meta)
+    print(f"atoms={len(meta.atoms)} models={meta.models} links={len(meta.links)} "
+          f"modres={len(meta.modres)} altlocs={sorted(meta.altlocs)}")
+    try:
+        from openbabel import pybel
+        mol = next(pybel.readfile("mcif", sys.argv[1]))
+        mapping = map_to_openbabel(meta, extract_ob_atoms(mol.OBMol))
+        issues += list(mapping.issues)
+        print(f"row-order match={mapping.used_row_order} basis={mapping.ob_identifier_basis}")
+        views = {v.idx: v for v in extract_ob_atoms(mol.OBMol)}
+        by_row = {a.row: a for a in meta.atoms}
+        examples = defaultdict(set)
+        for row, idx in mapping.matched.items():
+            a = by_row[row]
+            if a.label_seq is None:  # hetero atoms and waters
+                v = views[idx]
+                examples[a.label_comp].add(
+                    (a.label_asym, a.auth_asym, a.auth_seq, v.chain, v.resnum))
+        for comp in sorted(examples):
+            keys = sorted(examples[comp], key=repr)
+            print(f"hetero {comp}: {len(keys)} residue key(s); "
+                  "(label_asym, auth_asym, auth_seq) -> (OB chain, OB resnum)")
+            for item in keys[:3]:
+                print("   ", item)
+    except ImportError:
+        print("openbabel unavailable; mapping skipped")
+    for i in issues:
+        if i.code == "OB_RESIDUE_MERGES_CIF_RESIDUES":
+            print("merge:", i.severity, i.ref, i.message)
+    for code, n in sorted(Counter((i.severity, i.code) for i in issues).items()):
+        print(code, n)
+
