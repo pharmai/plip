@@ -656,6 +656,26 @@ def map_to_openbabel(meta: CifMetadata, ob_atoms: Sequence[ObAtomView],
                 f"CIF id {a.atom_site_id}: Z={a.atomic_num} vs Open Babel "
                 f"Z={o.atomic_num}", a))
 
+    # An Open Babel residue is named once, by the first atom that creates it.
+    # Residues sharing (chain, resnum) (e.g. glycans, label_seq_id '.') keep
+    # the first name, so later atoms fail the name check above. Say so once.
+    leftover_ob = [ob_by_idx[i] for i in unmatched_ob]
+    name_mismatch = defaultdict(set)
+    for row in unmatched_cif:
+        a = atoms_by_row[row]
+        names = (a.label_atom.upper(), a.auth_atom.upper())
+        for o in leftover_ob:
+            if o.atom_name in names and math.dist(a.xyz, o.xyz) <= tol:
+                name_mismatch[(o.chain, o.resnum, o.resname)].add(a.label_comp)
+                break
+    for (chain, num, name), comps in sorted(name_mismatch.items()):
+        issues.append(Issue(
+            "error", "OB_RESIDUE_NAME_MISMATCH",
+            f"Open Babel residue ({chain!r}, {num}) is named {name!r} but "
+            f"also holds CIF atoms of {sorted(comps)}; residues sharing "
+            "(chain, number) keep the first residue's name",
+            (chain, num)))
+
     expected = expected_ob_chains(meta)
     seen_chain = set()
     for row, idx in matched.items():

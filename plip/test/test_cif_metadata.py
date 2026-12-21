@@ -1,4 +1,3 @@
-import os
 import unittest
 from pathlib import Path
 
@@ -250,6 +249,22 @@ class MappingStubTests(unittest.TestCase):
                   if i.code == "OB_RESIDUE_MERGES_CIF_RESIDUES"]
         self.assertEqual([(m.severity, m.ref) for m in merges],
                          [("error", ("B", 0))])
+
+    def test_residue_name_mismatch_in_merged_residue_is_reported(self):
+        import tempfile
+        glycan = (
+            "HETATM 5 C C1 . NAG D . ? 10.000 0.000 0.000 600 NAG A C1 1\n"
+            "HETATM 6 C C1 . BMA D . ? 12.000 0.000 0.000 601 BMA A C1 1\n")
+        with tempfile.TemporaryDirectory() as d:
+            meta = cm.read_cif_metadata(write(d, HEADER + ROWS + glycan))
+        v = self.views() + [self.ob(5, 6, "NAG", "C1", 10.0, "D", 0),
+                            self.ob(6, 6, "NAG", "C1", 12.0, "D", 0)]
+        r = cm.map_to_openbabel(meta, v)
+        found = [i for i in r.issues
+                 if i.code == "OB_RESIDUE_NAME_MISMATCH"]
+        self.assertEqual([(i.severity, i.ref) for i in found],
+                         [("error", ("D", 0))])
+        self.assertIn("BMA", found[0].message)
 
     def test_zero_atomic_number_is_reported(self):
         r = cm.map_to_openbabel(self.meta(), self.views(zn_z=0, ca_z=0))
