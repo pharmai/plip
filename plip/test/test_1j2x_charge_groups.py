@@ -1,5 +1,6 @@
 """Diagnose and test charged residue groups in the 1J2X peptide case."""
 
+import re
 import sys
 import tempfile
 import unittest
@@ -42,6 +43,21 @@ CONFIG = {
 }
 
 
+def write_case_fixed_copy(src, dst):
+    """TEST ONLY: rewrite the HETATM type_symbol ZN -> Zn.
+
+    Open Babel 3.1.1's mcif reader looks elements up case-sensitively, so
+    uppercase ZN gets atomic number 0 and plip.structure.cif_metadata
+    refuses the file. This is not a production workaround.
+    """
+    out = []
+    for line in Path(src).read_text(encoding="utf-8").splitlines(keepends=True):
+        if line.startswith("HETATM"):
+            line = re.sub(r"^(HETATM\s+\d+\s+)ZN\b", r"\1Zn", line)
+        out.append(line)
+    Path(dst).write_text("".join(out), encoding="utf-8")
+
+
 def require_fixture(path):
     if not path.is_file():
         raise FileNotFoundError(f"Missing fixture: {path}")
@@ -54,7 +70,9 @@ def load_with_plip(fmt, path, output_dir):
     if fmt == "pdb":
         complex_.load_pdb(str(path))
     else:
-        complex_.load_mmcif_openbabel(str(path))
+        fixed = Path(output_dir) / (Path(path).stem + "_case_fixed.cif")
+        write_case_fixed_copy(path, fixed)
+        complex_.load_mmcif_openbabel(str(fixed))
 
     if len(complex_.ligands) != 1:
         raise AssertionError(
@@ -226,6 +244,13 @@ class Test1J2XChargeGroups(unittest.TestCase):
                     ["OD1", "OD2"],
                     f"{fmt}: ASP peptide charge group: {peptide_names}",
                 )
+
+    def test_original_cif_is_refused(self):
+        require_fixture(CIF_FILE)
+        with patch.multiple(config, **CONFIG):
+            with self.assertRaises(ValueError) as ctx:
+                PDBComplex().load_mmcif_openbabel(str(CIF_FILE))
+        self.assertIn("OB_ELEMENT_UNRECOGNIZED", str(ctx.exception))
 
     def test_pdb_charge_groups(self):
         self.check_groups("pdb", PDB_FILE)
