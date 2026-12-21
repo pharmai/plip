@@ -1891,6 +1891,18 @@ class PDBComplex:
         if config.CHAINS is not None:
             _validate_mmcif_chains(obmol, config.CHAINS)
 
+        # Read-only validation of the CIF against Open Babel's reading of it.
+        # Refuses Open Babel atomic number 0, unsupported models/altlocs/
+        # insertion codes, residue merges and ambiguous chain requests.
+        from plip.structure.cif_metadata import validate_direct_cif
+        requested_chains = [
+            chain for group in (config.CHAINS or ()) for chain in group
+        ] + list(config.PEPTIDES or ())
+        _, cif_issues = validate_direct_cif(cifpath, obmol, requested_chains)
+        for issue in cif_issues:
+            if issue.severity == "warning":
+                logger.warning(f"mmCIF check {issue.code}: {issue.message}")
+
         input_atoms = list(pybel.ob.OBMolAtomIter(obmol))
         for atom in input_atoms:
             if atom.GetResidue() is None:
