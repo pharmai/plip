@@ -48,9 +48,17 @@ class StructureReport:
             source_file.text = self.mol.sourcefiles['cifcomplex']
             identifier_scheme = et.SubElement(report, 'identifier_scheme')
             identifier_scheme.text = (
-                'Open Babel atom indices and residue/chain identifiers; '
-                'not necessarily CIF identifiers'
+                'Open Babel atom indices and residue/chain identifiers, '
+                'not CIF author identifiers. Chain letters are '
+                'first-appearance ordinals of label_asym_id; polymer '
+                'residue numbers follow label_seq_id; non-polymer '
+                'residues are numbered 0, so all residues of one '
+                'label_asym_id (for example waters) share one Open '
+                'Babel residue.'
             )
+            normalization = et.SubElement(report, 'normalization')
+            normalization.text = str(
+                self.mol.information.get('cif_normalization') or 'none')
             limitations = et.SubElement(report, 'input_limitations')
             limitations.text = (
                 'Experimental direct mmCIF loading. Model selection, '

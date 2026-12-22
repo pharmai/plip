@@ -1884,6 +1884,7 @@ class PDBComplex:
                 read_path = os.path.join(
                     self.output_path, f"{stem}_normalized.cif")
                 norm_report = normalize_cif(cifpath, read_path, NORMALIZE_ALL)
+                self.information['cif_normalization'] = norm_report.summary()
                 logger.warning(f"mmCIF normalization: {norm_report.summary()}; "
                                f"analysing {read_path}")
             cif_meta = precheck_cif(read_path)

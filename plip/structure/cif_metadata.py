@@ -503,13 +503,20 @@ class NormalizeReport:
     element_changes: dict = None     # {"ZN->Zn": count}
     altloc_rows_dropped: int = 0
     altloc_residues: int = 0
+    link_conformers_preferred: int = 0
+    links_alt_cleared: int = 0
+    links_dropped: int = 0
 
     def summary(self) -> str:
         return (f"normalized mmCIF copy: {self.rows_in} -> {self.rows_out} "
                 f"atom rows; element case fixed {self.element_changes or {}}; "
                 f"altlocs resolved in {self.altloc_residues} residues "
                 f"({self.altloc_rows_dropped} rows dropped, highest "
-                "summed occupancy kept)")
+                "summed occupancy kept; "
+                f"{self.link_conformers_preferred} linked conformers "
+                f"preferred, {self.links_alt_cleared} link alt ids "
+                f"cleared, {self.links_dropped} links to dropped "
+                "conformers removed)")
 
 
 def normalize_cif(src, dst, policy: NormalizePolicy = NORMALIZE_ALL):
@@ -568,6 +575,42 @@ def normalize_cif(src, dst, policy: NormalizePolicy = NORMALIZE_ALL):
         def key(r):
             return tuple(c[r] for c in key_cols)
 
+        ca = col("_atom_site.label_asym_id")
+        cs = col("_atom_site.label_seq_id")
+        cu = col("_atom_site.auth_seq_id")
+        have_ids = None not in (ca, cs, cu)
+
+        def link_key(asym, seq, authseq):
+            if seq not in (".", "?"):
+                return (asym, seq)
+            return (asym, "auth:" + authseq)
+
+        lloop, lcols, side_idx, linked = None, None, [], {}
+        try:
+            lloop = block.find_loop("_struct_conn.id").get_loop()
+        except Exception:  # no loop-form _struct_conn
+            lloop = None
+        if lloop is not None:
+            ltags = [t.lower() for t in lloop.tags]
+            lw = len(ltags)
+            lflat = list(lloop.values)
+            lcols = [lflat[c::lw] for c in range(lw)]
+            for side in ("1", "2"):
+                names = (f"_struct_conn.ptnr{side}_label_asym_id",
+                         f"_struct_conn.ptnr{side}_label_seq_id",
+                         f"_struct_conn.ptnr{side}_auth_seq_id",
+                         f"_struct_conn.pdbx_ptnr{side}_label_alt_id")
+                if all(nm in ltags for nm in names):
+                    side_idx.append([ltags.index(nm) for nm in names])
+            for ia, isq, iau, ial in side_idx:
+                for row in range(len(lcols[0])):
+                    la = lcols[ial][row]
+                    if la not in (".", "?"):
+                        linked.setdefault(link_key(
+                            lcols[ia][row], lcols[isq][row],
+                            lcols[iau][row]), set()).add(la)
+
+        rep = {}
         score = {}
         for r in range(n):
             a = cols[alt][r]
@@ -578,6 +621,13 @@ def normalize_cif(src, dst, policy: NormalizePolicy = NORMALIZE_ALL):
             except ValueError:
                 o = 1.0
             score[(key(r), a)] = score.get((key(r), a), 0.0) + o
+            rep[(key(r), a)] = r
+        if linked and have_ids:
+            for (k, a), r in rep.items():
+                la = linked.get(link_key(cols[ca][r], cols[cs][r], cols[cu][r]))
+                if la and len(la) == 1 and a in la:
+                    score[(k, a)] += 1000.0
+                    report.link_conformers_preferred += 1
         best = {}
         for (k, a), s in sorted(score.items(),
                                 key=lambda kv: (-kv[1], kv[0][1])):
@@ -590,6 +640,33 @@ def normalize_cif(src, dst, policy: NormalizePolicy = NORMALIZE_ALL):
             elif best[key(r)] == a:
                 keep.append(r)
                 cols[alt][r] = "."
+        if linked and have_ids:
+            kept = {}
+            for (k, a), r in rep.items():
+                if best.get(k) == a:
+                    kept[link_key(cols[ca][r], cols[cs][r], cols[cu][r])] = a
+            ldirty = False
+            drop = set()
+            for ia, isq, iau, ial in side_idx:
+                for row in range(len(lcols[0])):
+                    la = lcols[ial][row]
+                    if la in (".", "?"):
+                        continue
+                    kk = link_key(lcols[ia][row], lcols[isq][row],
+                                  lcols[iau][row])
+                    if kept.get(kk) == la:
+                        lcols[ial][row] = "?"
+                        report.links_alt_cleared += 1
+                        ldirty = True
+                    elif kk in kept:
+                        drop.add(row)   # names a conformer that was dropped
+            if drop:
+                lcols = [[v for r, v in enumerate(c) if r not in drop]
+                         for c in lcols]
+                report.links_dropped = len(drop)
+                ldirty = True
+            if ldirty:
+                lloop.set_all_values(lcols)
         report.altloc_residues = len(best)
         report.altloc_rows_dropped = n - len(keep)
         if best:

@@ -215,6 +215,85 @@ HETATM 4 ZN ZN . ZN B . ? 5.0 0.0 0.0 1.00 100 A 1
         self.assertEqual(set(alts), {"."})
         self.assertEqual((rep.altloc_rows_dropped, rep.rows_out), (1, 3))
 
+    def test_normalize_prefers_linked_altloc(self):
+        import tempfile
+        from pathlib import Path
+        import gemmi
+        NL = chr(10)
+        head = self.NORM_CIF.split("ATOM 1 N")[0]
+        atoms = [
+            "ATOM 1 N N . SER A 1 ? 0.0 0.0 0.0 1.00 1 A 1",
+            "ATOM 2 O OG A SER A 1 ? 1.0 0.0 0.0 0.70 1 A 1",
+            "ATOM 3 O OG B SER A 1 ? 1.5 0.0 0.0 0.30 1 A 1",
+            "HETATM 4 P P . PO4 B . ? 2.0 0.0 0.0 1.00 100 A 1",
+        ]
+        conn = [
+            "loop_",
+            "_struct_conn.id",
+            "_struct_conn.ptnr1_label_asym_id",
+            "_struct_conn.ptnr1_label_seq_id",
+            "_struct_conn.ptnr1_auth_seq_id",
+            "_struct_conn.pdbx_ptnr1_label_alt_id",
+            "_struct_conn.ptnr2_label_asym_id",
+            "_struct_conn.ptnr2_label_seq_id",
+            "_struct_conn.ptnr2_auth_seq_id",
+            "_struct_conn.pdbx_ptnr2_label_alt_id",
+            "covale1 A 1 1 B B . 100 ?",
+            "dummy A 1 1 ? B . 100 ?",
+        ]
+        text = head + NL.join(atoms) + NL + NL.join(conn) + NL
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = Path(d) / "in.cif", Path(d) / "out.cif"
+            src.write_text(text)
+            rep = cm.normalize_cif(
+                src, dst, cm.NormalizePolicy(resolve_altlocs=True))
+            b = gemmi.cif.read(str(dst)).sole_block()
+            ids = list(b.find_values("_atom_site.id"))
+            alts = list(b.find_values("_struct_conn.pdbx_ptnr1_label_alt_id"))
+        self.assertEqual(ids, ["1", "3", "4"])      # B kept despite 0.30
+        self.assertEqual(alts, ["?", "?"])
+        self.assertEqual((rep.link_conformers_preferred,
+                          rep.links_alt_cleared), (1, 1))
+
+    def test_normalize_drops_link_to_dropped_altloc(self):
+        import tempfile
+        from pathlib import Path
+        import gemmi
+        NL = chr(10)
+        head = self.NORM_CIF.split("ATOM 1 N")[0]
+        atoms = [
+            "ATOM 1 N N . SER A 1 ? 0.0 0.0 0.0 1.00 1 A 1",
+            "ATOM 2 O OG A SER A 1 ? 1.0 0.0 0.0 0.70 1 A 1",
+            "ATOM 3 O OG B SER A 1 ? 1.5 0.0 0.0 0.30 1 A 1",
+            "HETATM 4 P P . PO4 B . ? 2.0 0.0 0.0 1.00 100 A 1",
+        ]
+        conn = [
+            "loop_",
+            "_struct_conn.id",
+            "_struct_conn.ptnr1_label_asym_id",
+            "_struct_conn.ptnr1_label_seq_id",
+            "_struct_conn.ptnr1_auth_seq_id",
+            "_struct_conn.pdbx_ptnr1_label_alt_id",
+            "_struct_conn.ptnr2_label_asym_id",
+            "_struct_conn.ptnr2_label_seq_id",
+            "_struct_conn.ptnr2_auth_seq_id",
+            "_struct_conn.pdbx_ptnr2_label_alt_id",
+            "c_a A 1 1 A B . 100 ?",
+            "c_b A 1 1 B B . 100 ?",
+        ]
+        text = head + NL.join(atoms) + NL + NL.join(conn) + NL
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = Path(d) / "in.cif", Path(d) / "out.cif"
+            src.write_text(text)
+            rep = cm.normalize_cif(
+                src, dst, cm.NormalizePolicy(resolve_altlocs=True))
+            b = gemmi.cif.read(str(dst)).sole_block()
+            ids = list(b.find_values("_atom_site.id"))
+            links = list(b.find_values("_struct_conn.id"))
+        self.assertEqual(ids, ["1", "2", "4"])      # A (0.70) kept
+        self.assertEqual(links, ["c_a"])            # link to B removed
+        self.assertEqual(rep.links_dropped, 1)
+
     def test_polymer_chain_divergence(self):
         rows = ROWS.replace("445  GLY A", "445  GLY X")
         codes = {i.code for i in cm.check_supported(self.read(rows))}
