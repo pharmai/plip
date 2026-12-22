@@ -1870,7 +1870,24 @@ class PDBComplex:
             )
 
         try:
-            molecule = next(pybel.readfile("mcif", cifpath))
+            # Metadata-only checks first: refuse multi-model, altloc,
+            # insertion-code and chain-overflow files before Open Babel
+            # spends time reading them.
+            from plip.structure.cif_metadata import (
+                NORMALIZE_ALL, normalize_cif, precheck_cif)
+            read_path = cifpath
+            if config.CIF_NORMALIZE:
+                # Analyse a normalized copy and keep it next to the reports,
+                # so the analysed input is documented and reproducible.
+                create_folder_if_not_exists(self.output_path)
+                stem = os.path.splitext(os.path.basename(cifpath))[0]
+                read_path = os.path.join(
+                    self.output_path, f"{stem}_normalized.cif")
+                norm_report = normalize_cif(cifpath, read_path, NORMALIZE_ALL)
+                logger.warning(f"mmCIF normalization: {norm_report.summary()}; "
+                               f"analysing {read_path}")
+            cif_meta = precheck_cif(read_path)
+            molecule = next(pybel.readfile("mcif", read_path))
         except StopIteration as exc:
             raise ValueError("Open Babel returned no molecule for the CIF") from exc
 
@@ -1898,7 +1915,8 @@ class PDBComplex:
         requested_chains = [
             chain for group in (config.CHAINS or ()) for chain in group
         ] + list(config.PEPTIDES or ())
-        _, cif_issues = validate_direct_cif(cifpath, obmol, requested_chains)
+        _, cif_issues = validate_direct_cif(
+            cifpath, obmol, requested_chains, meta=cif_meta)
         for issue in cif_issues:
             if issue.severity == "warning":
                 logger.warning(f"mmCIF check {issue.code}: {issue.message}")
@@ -1940,7 +1958,7 @@ class PDBComplex:
 
         self.protcomplex = molecule
         self.filetype = "mcif"
-        self.sourcefiles["cifcomplex"] = cifpath
+        self.sourcefiles["cifcomplex"] = read_path
         self.sourcefiles["filename"] = os.path.basename(cifpath)
         self.pymol_name = os.path.splitext(os.path.basename(cifpath))[0]
         self.pymol_name = (

@@ -321,6 +321,11 @@ def main() -> None:
     parser.add_argument("--nohydro", dest="nohydro", default=False,
                         help="Do not add polar hydrogens in case your structure already contains hydrogens.",
                         action="store_true")
+    parser.add_argument("--cif-normalize", dest="cif_normalize", default=False,
+                        action="store_true",
+                        help="Direct mmCIF only: analyse a normalized copy written to the "
+                             "output directory (upper-case element symbols fixed, one "
+                             "alternate location kept per residue). All changes are logged.")
     parser.add_argument("--model", dest="model", default=1, type=positive_integer,
                         help="Model number to be used for multi-model structures.")
     # Optional threshold arguments, not shown in help
@@ -391,6 +396,7 @@ def main() -> None:
             config.OUTPUTFILENAME = parse_report_filename(parser, config.OUTPUTFILENAME)
     config.NOHYDRO = arguments.nohydro
     config.MODEL = arguments.model
+    config.CIF_NORMALIZE = arguments.cif_normalize
 
     def expand_ranges(residue_ranges):
         """Expand a string such as '1-3, 5' into [1, 2, 3, 5]."""

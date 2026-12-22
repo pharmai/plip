@@ -35,6 +35,7 @@ MODEL: int = 1  # The model to be selected for multi-model structures (default =
 CHAINS: list[list[str]] | None = None  # Define chains for protein-protein interaction detection
 REGIONS: list[tuple[dict[str, list[int]], dict[str, list[int]] | None]] | None = None
 COMPRESS: bool = False  # Compress XML and TXT report files
+CIF_NORMALIZE: bool = False  # Direct mmCIF: analyse a normalized copy (element case, altlocs)
 
 
 # Configuration file for Protein-Ligand Interaction Profiler (PLIP)
