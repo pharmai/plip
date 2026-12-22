@@ -317,6 +317,24 @@ HETATM 4 ZN ZN . ZN B . ? 5.0 0.0 0.0 1.00 100 A 1
         self.assertEqual((rep.hydrogens_removed, rep.rows_out), (2, 2))
         self.assertIn("2 hydrogen rows removed", rep.summary())
 
+    def test_normalize_relabels_to_author_ids(self):
+        import tempfile
+        from pathlib import Path
+        import gemmi
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = Path(d) / "in.cif", Path(d) / "out.cif"
+            src.write_text(self.NORM_CIF)
+            rep = cm.normalize_cif(
+                src, dst, cm.NormalizePolicy(relabel_author_ids=True))
+            b = gemmi.cif.read(str(dst)).sole_block()
+            asym = list(b.find_values("_atom_site.label_asym_id"))
+            seq = list(b.find_values("_atom_site.label_seq_id"))
+        self.assertEqual(asym, ["A", "A", "A", "A"])    # ZN joins chain A
+        self.assertEqual(seq, ["1", "1", "1", "100"])   # real hetero number
+        self.assertEqual(rep.chain_relabel, {"A": "A"})
+        self.assertEqual(rep.rows_relabeled, 1)
+        self.assertIn("author-ID relabel", rep.summary())
+
     def test_polymer_chain_divergence(self):
         rows = ROWS.replace("445  GLY A", "445  GLY X")
         codes = {i.code for i in cm.check_supported(self.read(rows))}

@@ -36,6 +36,7 @@ CHAINS: list[list[str]] | None = None  # Define chains for protein-protein inter
 REGIONS: list[tuple[dict[str, list[int]], dict[str, list[int]] | None]] | None = None
 COMPRESS: bool = False  # Compress XML and TXT report files
 CIF_NORMALIZE: bool = False  # Direct mmCIF: analyse a normalized copy (element case, altlocs)
+CIF_AUTHOR_IDS: bool = False  # With CIF_NORMALIZE: use author chain/residue identifiers
 
 
 # Configuration file for Protein-Ligand Interaction Profiler (PLIP)

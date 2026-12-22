@@ -1887,8 +1887,10 @@ class PDBComplex:
                 # unless the user asked to keep them with --nohydro.
                 norm_report = normalize_cif(
                     cifpath, read_path,
-                    NormalizePolicy(True, True, not config.NOHYDRO))
+                    NormalizePolicy(True, True, not config.NOHYDRO,
+                                    config.CIF_AUTHOR_IDS))
                 self.information['cif_normalization'] = norm_report.summary()
+                self.information['cif_author_ids'] = config.CIF_AUTHOR_IDS
                 logger.warning(f"mmCIF normalization: {norm_report.summary()}; "
                                f"analysing {read_path}")
             cif_meta = precheck_cif(read_path)

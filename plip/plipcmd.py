@@ -326,6 +326,11 @@ def main() -> None:
                         help="Direct mmCIF only: analyse a normalized copy written to the "
                              "output directory (upper-case element symbols fixed, one "
                              "alternate location kept per residue). All changes are logged.")
+    parser.add_argument("--cif-author-ids", dest="cif_author_ids", default=False,
+                        action="store_true",
+                        help="With --cif-normalize: write author chain and residue "
+                             "numbers into the normalized copy so waters and ligands "
+                             "keep distinct numbers and share their polymer chain.")
     parser.add_argument("--model", dest="model", default=1, type=positive_integer,
                         help="Model number to be used for multi-model structures.")
     # Optional threshold arguments, not shown in help
@@ -397,6 +402,9 @@ def main() -> None:
     config.NOHYDRO = arguments.nohydro
     config.MODEL = arguments.model
     config.CIF_NORMALIZE = arguments.cif_normalize
+    config.CIF_AUTHOR_IDS = arguments.cif_author_ids
+    if config.CIF_AUTHOR_IDS and not config.CIF_NORMALIZE:
+        parser.error("--cif-author-ids requires --cif-normalize.")
 
     def expand_ranges(residue_ranges):
         """Expand a string such as '1-3, 5' into [1, 2, 3, 5]."""

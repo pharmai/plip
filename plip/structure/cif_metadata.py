@@ -492,6 +492,7 @@ class NormalizePolicy:
     fix_element_case: bool = False   # ZN -> Zn (Open Babel's lookup is case-sensitive)
     resolve_altlocs: bool = False    # keep highest-occupancy conformer per residue
     strip_hydrogens: bool = False    # drop H/D rows (PLIP re-adds polar H)
+    relabel_author_ids: bool = False  # label_asym/seq := auth_asym/seq
 
 
 NORMALIZE_ALL = NormalizePolicy(True, True)
@@ -508,10 +509,17 @@ class NormalizeReport:
     link_conformers_preferred: int = 0
     links_alt_cleared: int = 0
     links_dropped: int = 0
+    chain_relabel: dict = None       # author chain -> OB letter
+    rows_relabeled: int = 0
 
     def summary(self) -> str:
         base = self._base_summary()
-        return base + f"; {self.hydrogens_removed} hydrogen rows removed"
+        out = base + f"; {self.hydrogens_removed} hydrogen rows removed"
+        if self.chain_relabel is not None:
+            out += (f"; author-ID relabel: {self.rows_relabeled} rows "
+                    "changed, author chain -> Open Babel letter "
+                    f"{self.chain_relabel}")
+        return out
 
     def _base_summary(self) -> str:
         return (f"normalized mmCIF copy: {self.rows_in} -> {self.rows_out} "
@@ -690,6 +698,32 @@ def normalize_cif(src, dst, policy: NormalizePolicy = NORMALIZE_ALL):
         if len(keep) != n:
             cols = [[c[r] for r in keep] for c in cols]
             report.rows_out = len(keep)
+
+    if policy.relabel_author_ids:
+        la = col("_atom_site.label_asym_id")
+        ls = col("_atom_site.label_seq_id")
+        aa = col("_atom_site.auth_asym_id")
+        asq = col("_atom_site.auth_seq_id")
+        if None in (la, ls, aa, asq):
+            raise ValueError("relabel_author_ids needs label/auth asym and "
+                             "seq columns in _atom_site")
+        order = {}
+        changed = 0
+        for r in range(len(cols[0])):
+            a_asym, a_seq = cols[aa][r], cols[asq][r]
+            if a_asym in (".", "?") or a_seq in (".", "?"):
+                raise ValueError(f"row {r}: missing author identifier; "
+                                 "cannot relabel")
+            order.setdefault(a_asym, len(order))
+            if cols[la][r] != a_asym or cols[ls][r] != a_seq:
+                changed += 1
+            cols[la][r] = a_asym
+            cols[ls][r] = a_seq
+        report.rows_relabeled = changed
+        report.chain_relabel = {
+            k: (chr(ord("A") + v) if v < 26 else f"ordinal {v + 1}")
+            for k, v in order.items()}
+        dirty = True
 
     if dirty:
         if hasattr(loop, "set_all_values"):

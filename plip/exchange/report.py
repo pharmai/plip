@@ -56,6 +56,15 @@ class StructureReport:
                 'label_asym_id (for example waters) share one Open '
                 'Babel residue.'
             )
+            if self.mol.information.get('cif_author_ids'):
+                identifier_scheme.text = (
+                    'Normalized copy with author identifiers written into '
+                    'label_asym_id and label_seq_id. Residue numbers and '
+                    'hetero residues follow auth_seq_id. Chain letters are '
+                    'still Open Babel first-appearance ordinals of the '
+                    'author chain IDs; see the normalization element for '
+                    'the author chain to letter map.'
+                )
             normalization = et.SubElement(report, 'normalization')
             normalization.text = str(
                 self.mol.information.get('cif_normalization') or 'none')
