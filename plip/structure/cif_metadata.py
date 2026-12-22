@@ -493,6 +493,7 @@ class NormalizePolicy:
     resolve_altlocs: bool = False    # keep highest-occupancy conformer per residue
     strip_hydrogens: bool = False    # drop H/D rows (PLIP re-adds polar H)
     relabel_author_ids: bool = False  # label_asym/seq := auth_asym/seq
+    renumber_insertions: bool = False  # give insertion-code residues unique numbers
 
 
 NORMALIZE_ALL = NormalizePolicy(True, True)
@@ -511,6 +512,8 @@ class NormalizeReport:
     links_dropped: int = 0
     chain_relabel: dict = None       # author chain -> OB letter
     rows_relabeled: int = 0
+    insertions_renumbered: int = 0
+    links_renumbered: int = 0
 
     def summary(self) -> str:
         base = self._base_summary()
@@ -519,6 +522,10 @@ class NormalizeReport:
             out += (f"; author-ID relabel: {self.rows_relabeled} rows "
                     "changed, author chain -> Open Babel letter "
                     f"{self.chain_relabel}")
+            if self.insertions_renumbered:
+                out += (f"; {self.insertions_renumbered} insertion-code "
+                        "residues renumbered above the chain maximum, "
+                        f"{self.links_renumbered} link entries updated")
         return out
 
     def _base_summary(self) -> str:
@@ -720,6 +727,57 @@ def normalize_cif(src, dst, policy: NormalizePolicy = NORMALIZE_ALL):
             cols[la][r] = a_asym
             cols[ls][r] = a_seq
         report.rows_relabeled = changed
+        ins = col("_atom_site.pdbx_pdb_ins_code")
+        if policy.renumber_insertions and ins is not None and cols[0]:
+            nrows = len(cols[0])
+            top = {}
+            for r in range(nrows):
+                try:
+                    top[cols[aa][r]] = max(top.get(cols[aa][r], 0),
+                                           int(cols[asq][r]))
+                except ValueError:
+                    pass
+            newnum = {}
+            for r in range(nrows):
+                if cols[ins][r] in (".", "?"):
+                    continue
+                k = (cols[aa][r], cols[asq][r], cols[ins][r])
+                if k not in newnum:
+                    top[k[0]] = top.get(k[0], 0) + 1
+                    newnum[k] = str(top[k[0]])
+            for r in range(nrows):
+                k = (cols[aa][r], cols[asq][r], cols[ins][r])
+                if k in newnum:
+                    cols[ls][r] = newnum[k]
+                    cols[asq][r] = newnum[k]
+                    cols[ins][r] = "?"
+            report.insertions_renumbered = len(newnum)
+            if newnum:
+                try:
+                    ll = block.find_loop("_struct_conn.id").get_loop()
+                except Exception:  # no loop-form _struct_conn
+                    ll = None
+                if ll is not None:
+                    lt = [t.lower() for t in ll.tags]
+                    lw = len(lt)
+                    lf = list(ll.values)
+                    lc = [lf[c::lw] for c in range(lw)]
+                    moved = 0
+                    for s in ("1", "2"):
+                        names = (f"_struct_conn.ptnr{s}_auth_asym_id",
+                                 f"_struct_conn.ptnr{s}_auth_seq_id",
+                                 f"_struct_conn.pdbx_ptnr{s}_pdb_ins_code")
+                        if all(nm in lt for nm in names):
+                            ia, isq, iin = [lt.index(nm) for nm in names]
+                            for row in range(len(lc[0])):
+                                k = (lc[ia][row], lc[isq][row], lc[iin][row])
+                                if k in newnum:
+                                    lc[isq][row] = newnum[k]
+                                    lc[iin][row] = "?"
+                                    moved += 1
+                    if moved:
+                        ll.set_all_values(lc)
+                    report.links_renumbered = moved
         report.chain_relabel = {
             k: (chr(ord("A") + v) if v < 26 else f"ordinal {v + 1}")
             for k, v in order.items()}

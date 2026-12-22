@@ -1888,6 +1888,7 @@ class PDBComplex:
                 norm_report = normalize_cif(
                     cifpath, read_path,
                     NormalizePolicy(True, True, not config.NOHYDRO,
+                                    config.CIF_AUTHOR_IDS,
                                     config.CIF_AUTHOR_IDS))
                 self.information['cif_normalization'] = norm_report.summary()
                 self.information['cif_author_ids'] = config.CIF_AUTHOR_IDS
