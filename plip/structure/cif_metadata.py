@@ -483,6 +483,132 @@ def check_supported(meta: CifMetadata, policy: SupportPolicy = STRICT_V1):
     return out
 
 
+from dataclasses import dataclass as _dataclass
+
+
+@_dataclass(frozen=True)
+class NormalizePolicy:
+    """Opt-in rewrites applied to a COPY of the CIF before Open Babel reads it."""
+    fix_element_case: bool = False   # ZN -> Zn (Open Babel's lookup is case-sensitive)
+    resolve_altlocs: bool = False    # keep highest-occupancy conformer per residue
+
+
+NORMALIZE_ALL = NormalizePolicy(True, True)
+
+
+@_dataclass
+class NormalizeReport:
+    rows_in: int = 0
+    rows_out: int = 0
+    element_changes: dict = None     # {"ZN->Zn": count}
+    altloc_rows_dropped: int = 0
+    altloc_residues: int = 0
+
+    def summary(self) -> str:
+        return (f"normalized mmCIF copy: {self.rows_in} -> {self.rows_out} "
+                f"atom rows; element case fixed {self.element_changes or {}}; "
+                f"altlocs resolved in {self.altloc_residues} residues "
+                f"({self.altloc_rows_dropped} rows dropped, highest "
+                "summed occupancy kept)")
+
+
+def normalize_cif(src, dst, policy: NormalizePolicy = NORMALIZE_ALL):
+    """Write a normalized copy of `src` to `dst`; never touches `src`.
+
+    Only _atom_site is edited. Returns a NormalizeReport. Callers must log
+    report.summary() and should run validate_direct_cif on `dst`.
+    """
+    import re
+    from collections import Counter
+    import gemmi
+
+    doc = gemmi.cif.read(str(src))
+    block = doc.sole_block()
+    loop = block.find_loop("_atom_site.id").get_loop()
+    if loop is None:
+        raise ValueError("no _atom_site loop")
+    tags = [t.lower() for t in loop.tags]
+    n, w = loop.length(), loop.width()
+    flat = list(loop.values)          # row-major raw tokens
+    cols = [flat[c::w] for c in range(w)]
+
+    def col(name):
+        return tags.index(name) if name in tags else None
+
+    report = NormalizeReport(rows_in=n, rows_out=n, element_changes={})
+    dirty = False
+    quotes = chr(34) + chr(39)
+
+    ts = col("_atom_site.type_symbol")
+    if policy.fix_element_case and ts is not None:
+        changed = Counter()
+        for r in range(n):
+            raw = cols[ts][r]
+            m = re.match(r"^([A-Za-z]{1,2})(.*)$", raw.strip(quotes))
+            if not m:
+                continue
+            sym = m.group(1).capitalize()
+            if gemmi.Element(sym).atomic_number == 0:
+                continue
+            new = sym + m.group(2)
+            if new != raw:
+                changed[f"{raw}->{new}"] += 1
+                cols[ts][r] = new
+                dirty = True
+        report.element_changes = dict(changed)
+
+    alt = col("_atom_site.label_alt_id")
+    if policy.resolve_altlocs and alt is not None:
+        occ = col("_atom_site.occupancy")
+        key_tags = ("_atom_site.pdbx_pdb_model_num", "_atom_site.label_asym_id",
+                    "_atom_site.label_seq_id", "_atom_site.auth_seq_id",
+                    "_atom_site.pdbx_pdb_ins_code")
+        key_cols = [cols[i] for i in map(col, key_tags) if i is not None]
+
+        def key(r):
+            return tuple(c[r] for c in key_cols)
+
+        score = {}
+        for r in range(n):
+            a = cols[alt][r]
+            if a in (".", "?"):
+                continue
+            try:
+                o = float(cols[occ][r]) if occ is not None else 1.0
+            except ValueError:
+                o = 1.0
+            score[(key(r), a)] = score.get((key(r), a), 0.0) + o
+        best = {}
+        for (k, a), s in sorted(score.items(),
+                                key=lambda kv: (-kv[1], kv[0][1])):
+            best.setdefault(k, a)
+        keep = []
+        for r in range(n):
+            a = cols[alt][r]
+            if a in (".", "?"):
+                keep.append(r)
+            elif best[key(r)] == a:
+                keep.append(r)
+                cols[alt][r] = "."
+        report.altloc_residues = len(best)
+        report.altloc_rows_dropped = n - len(keep)
+        if best:
+            dirty = True
+        if len(keep) != n:
+            cols = [[c[r] for r in keep] for c in cols]
+            report.rows_out = len(keep)
+
+    if dirty:
+        if hasattr(loop, "set_all_values"):
+            loop.set_all_values(cols)
+        else:
+            new_loop = block.init_loop("", list(loop.tags))
+            for r in range(len(cols[0]) if cols else 0):
+                new_loop.add_row([c[r] for c in cols])
+    doc.write_file(str(dst))
+    return report
+
+
 def author_to_ob_chains(meta: CifMetadata) -> dict[str, tuple[str, ...]]:
     """Polymer author chain ID -> Open Babel chain letter(s)."""
     ob = expected_ob_chains(meta)
@@ -524,8 +650,24 @@ def check_chain_request(meta: CifMetadata, requested) -> list[Issue]:
     return issues
 
 
+def precheck_cif(path, policy: SupportPolicy = STRICT_V1) -> CifMetadata:
+    """Gemmi-only checks, to run BEFORE Open Babel reads the file.
+
+    Raises UnsupportedCifError for every error that needs no Open Babel
+    data (multiple models, altlocs, insertion codes, multi-character
+    chains, chain-letter overflow). Returns the metadata so it can be
+    passed on to validate_direct_cif(meta=...).
+    """
+    meta = read_cif_metadata(path)
+    errors = [i for i in check_supported(meta, policy)
+              if i.severity == "error"]
+    if errors:
+        raise UnsupportedCifError(errors)
+    return meta
+
+
 def validate_direct_cif(path, obmol, requested_chains=(),
-                        policy: SupportPolicy = STRICT_V1):
+                        policy: SupportPolicy = STRICT_V1, meta=None):
     """Metadata checks + Open Babel mapping + chain-request check.
 
     Call BEFORE AddPolarHydrogens. Raises UnsupportedCifError on any
@@ -533,7 +675,8 @@ def validate_direct_cif(path, obmol, requested_chains=(),
     (metadata, issues) so callers can log warnings. Does not validate
     bond orders, protonation, aromaticity or interactions.
     """
-    meta = read_cif_metadata(path)
+    if meta is None:
+        meta = read_cif_metadata(path)
     issues = list(check_supported(meta, policy))
     issues += map_to_openbabel(meta, extract_ob_atoms(obmol)).issues
     issues += check_chain_request(meta, list(requested_chains))

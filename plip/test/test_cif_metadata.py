@@ -157,6 +157,64 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(sorted(i.severity for i in found),
                          ["info", "warning"])
 
+    NORM_CIF = """data_t
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_alt_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_seq_id
+_atom_site.pdbx_PDB_ins_code
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.occupancy
+_atom_site.auth_seq_id
+_atom_site.auth_asym_id
+_atom_site.pdbx_PDB_model_num
+ATOM 1 N N . SER A 1 ? 0.0 0.0 0.0 1.00 1 A 1
+ATOM 2 O OG A SER A 1 ? 1.0 0.0 0.0 0.30 1 A 1
+ATOM 3 O OG B SER A 1 ? 1.5 0.0 0.0 0.70 1 A 1
+HETATM 4 ZN ZN . ZN B . ? 5.0 0.0 0.0 1.00 100 A 1
+"""
+
+    def _normalize(self, policy):
+        import tempfile
+        from pathlib import Path
+        import gemmi
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = Path(d) / "in.cif", Path(d) / "out.cif"
+            src.write_text(self.NORM_CIF)
+            before = src.read_text()
+            rep = cm.normalize_cif(src, dst, policy)
+            self.assertEqual(src.read_text(), before)   # input untouched
+            b = gemmi.cif.read(str(dst)).sole_block()
+            get = lambda t: list(b.find_values("_atom_site." + t))
+            return rep, get("id"), get("type_symbol"), get("label_alt_id")
+
+    def test_normalize_default_policy_changes_nothing(self):
+        rep, ids, types, alts = self._normalize(cm.NormalizePolicy())
+        self.assertEqual((ids, types), (["1", "2", "3", "4"],
+                                        ["N", "O", "O", "ZN"]))
+        self.assertEqual(rep.rows_out, 4)
+
+    def test_normalize_fixes_element_case(self):
+        rep, ids, types, alts = self._normalize(
+            cm.NormalizePolicy(fix_element_case=True))
+        self.assertEqual(types, ["N", "O", "O", "Zn"])
+        self.assertEqual(rep.element_changes, {"ZN->Zn": 1})
+        self.assertEqual(ids, ["1", "2", "3", "4"])
+
+    def test_normalize_keeps_highest_occupancy_altloc(self):
+        rep, ids, types, alts = self._normalize(
+            cm.NormalizePolicy(resolve_altlocs=True))
+        self.assertEqual(ids, ["1", "3", "4"])          # B (0.70) beats A (0.30)
+        self.assertEqual(set(alts), {"."})
+        self.assertEqual((rep.altloc_rows_dropped, rep.rows_out), (1, 3))
+
     def test_polymer_chain_divergence(self):
         rows = ROWS.replace("445  GLY A", "445  GLY X")
         codes = {i.code for i in cm.check_supported(self.read(rows))}
@@ -376,6 +434,18 @@ class FixtureTests(unittest.TestCase):
         m = cm.read_cif_metadata(CIF_DIR / "1COS.cif")
         codes = {i.code for i in cm.check_supported(m)}
         self.assertNotIn("OB_RESIDUE_NAME_UNRECOGNIZED", codes)
+
+    @fixture("1COS.cif")
+    def test_precheck_accepts_1cos(self):
+        meta = cm.precheck_cif(CIF_DIR / "1COS.cif")
+        self.assertEqual(len(meta.atoms), 741)
+
+    @fixture("4YN3.cif")
+    def test_precheck_refuses_4yn3_before_openbabel(self):
+        with self.assertRaises(cm.UnsupportedCifError) as ctx:
+            cm.precheck_cif(CIF_DIR / "4YN3.cif")
+        self.assertIn("ALTLOC_PRESENT",
+                      {i.code for i in ctx.exception.issues})
 
     def _ob_mapping(self, name):
         from openbabel import pybel
