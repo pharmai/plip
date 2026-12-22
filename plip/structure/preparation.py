@@ -1874,7 +1874,7 @@ class PDBComplex:
             # insertion-code and chain-overflow files before Open Babel
             # spends time reading them.
             from plip.structure.cif_metadata import (
-                NORMALIZE_ALL, normalize_cif, precheck_cif)
+                NormalizePolicy, normalize_cif, precheck_cif)
             read_path = cifpath
             if config.CIF_NORMALIZE:
                 # Analyse a normalized copy and keep it next to the reports,
@@ -1883,7 +1883,11 @@ class PDBComplex:
                 stem = os.path.splitext(os.path.basename(cifpath))[0]
                 read_path = os.path.join(
                     self.output_path, f"{stem}_normalized.cif")
-                norm_report = normalize_cif(cifpath, read_path, NORMALIZE_ALL)
+                # Input hydrogens are stripped (as the PDB route does)
+                # unless the user asked to keep them with --nohydro.
+                norm_report = normalize_cif(
+                    cifpath, read_path,
+                    NormalizePolicy(True, True, not config.NOHYDRO))
                 self.information['cif_normalization'] = norm_report.summary()
                 logger.warning(f"mmCIF normalization: {norm_report.summary()}; "
                                f"analysing {read_path}")

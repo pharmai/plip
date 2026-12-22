@@ -294,6 +294,29 @@ HETATM 4 ZN ZN . ZN B . ? 5.0 0.0 0.0 1.00 100 A 1
         self.assertEqual(links, ["c_a"])            # link to B removed
         self.assertEqual(rep.links_dropped, 1)
 
+    def test_normalize_strips_hydrogens_but_keeps_mercury(self):
+        import tempfile
+        from pathlib import Path
+        import gemmi
+        NL = chr(10)
+        head = self.NORM_CIF.split("ATOM 1 N")[0]
+        atoms = [
+            "ATOM 1 N N . SER A 1 ? 0.0 0.0 0.0 1.00 1 A 1",
+            "ATOM 2 H H . SER A 1 ? 0.5 0.0 0.0 1.00 1 A 1",
+            "ATOM 3 D D1 . SER A 1 ? 0.0 0.5 0.0 1.00 1 A 1",
+            "HETATM 4 HG HG . HG B . ? 5.0 0.0 0.0 1.00 100 A 1",
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = Path(d) / "in.cif", Path(d) / "out.cif"
+            src.write_text(head + NL.join(atoms) + NL)
+            rep = cm.normalize_cif(
+                src, dst, cm.NormalizePolicy(strip_hydrogens=True))
+            b = gemmi.cif.read(str(dst)).sole_block()
+            ids = list(b.find_values("_atom_site.id"))
+        self.assertEqual(ids, ["1", "4"])
+        self.assertEqual((rep.hydrogens_removed, rep.rows_out), (2, 2))
+        self.assertIn("2 hydrogen rows removed", rep.summary())
+
     def test_polymer_chain_divergence(self):
         rows = ROWS.replace("445  GLY A", "445  GLY X")
         codes = {i.code for i in cm.check_supported(self.read(rows))}

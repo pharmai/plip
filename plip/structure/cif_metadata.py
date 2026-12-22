@@ -491,6 +491,7 @@ class NormalizePolicy:
     """Opt-in rewrites applied to a COPY of the CIF before Open Babel reads it."""
     fix_element_case: bool = False   # ZN -> Zn (Open Babel's lookup is case-sensitive)
     resolve_altlocs: bool = False    # keep highest-occupancy conformer per residue
+    strip_hydrogens: bool = False    # drop H/D rows (PLIP re-adds polar H)
 
 
 NORMALIZE_ALL = NormalizePolicy(True, True)
@@ -503,11 +504,16 @@ class NormalizeReport:
     element_changes: dict = None     # {"ZN->Zn": count}
     altloc_rows_dropped: int = 0
     altloc_residues: int = 0
+    hydrogens_removed: int = 0
     link_conformers_preferred: int = 0
     links_alt_cleared: int = 0
     links_dropped: int = 0
 
     def summary(self) -> str:
+        base = self._base_summary()
+        return base + f"; {self.hydrogens_removed} hydrogen rows removed"
+
+    def _base_summary(self) -> str:
         return (f"normalized mmCIF copy: {self.rows_in} -> {self.rows_out} "
                 f"atom rows; element case fixed {self.element_changes or {}}; "
                 f"altlocs resolved in {self.altloc_residues} residues "
@@ -563,6 +569,16 @@ def normalize_cif(src, dst, policy: NormalizePolicy = NORMALIZE_ALL):
                 cols[ts][r] = new
                 dirty = True
         report.element_changes = dict(changed)
+
+    if policy.strip_hydrogens and ts is not None:
+        keep_h = [r for r in range(n)
+                  if cols[ts][r].strip(quotes).upper() not in ("H", "D")]
+        if len(keep_h) != n:
+            report.hydrogens_removed = n - len(keep_h)
+            cols = [[c[r] for r in keep_h] for c in cols]
+            n = len(keep_h)
+            report.rows_out = n
+            dirty = True
 
     alt = col("_atom_site.label_alt_id")
     if policy.resolve_altlocs and alt is not None:
