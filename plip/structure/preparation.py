@@ -2017,9 +2017,23 @@ class PDBComplex:
         self.Mapper.reversed_proteinmap = {idx: idx for idx in indices}
         self.Mapper.original_structure = obmol
 
-        # No CIF metadata adapter exists yet for altlocs and covalent links.
+        # No CIF metadata adapter exists yet for altlocs.
         self.altconf = []
-        self.covalent = []
+        # _struct_conn covale/metalc rows play the role of LINK records, so
+        # linked ligands (e.g. ADP + Mg, glycans, ligand + metal) become
+        # composite ligands as on the PDB route.
+        from plip.structure.cif_metadata import (
+            extract_ob_atoms, link_residue_pairs)
+        link_pairs, link_skipped = link_residue_pairs(
+            cif_meta, extract_ob_atoms(obmol))
+        self.covalent = [
+            CovalentLink(id1=a[0], chain1=a[1], pos1=a[2], conf1='',
+                         id2=b[0], chain2=b[1], pos2=b[2], conf2='')
+            for _, a, b in link_pairs]
+        if link_pairs or link_skipped:
+            logger.info(f"{len(link_pairs)} _struct_conn links used for "
+                        f"composite ligands, {link_skipped} skipped "
+                        "(symmetry mates or unresolved)")
         # Modified residues are not ligands, as on the PDB route (MODRES).
         self.modres = _read_mmcif_modres(read_path)
         if self.modres:

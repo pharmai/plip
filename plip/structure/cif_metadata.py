@@ -479,10 +479,12 @@ def check_supported(meta: CifMetadata, policy: SupportPolicy = STRICT_V1):
             add("info", "LINK_METAL", f"{link.conn_id}: metal coordination", link)
         elif link.kind == "covalent":
             comps = {link.ptnr1.label_comp, link.ptnr2.label_comp}
-            if comps - STANDARD_AMINO_ACIDS:
+            if comps - STANDARD_AMINO_ACIDS - {
+                    m.label_comp for m in meta.modres}:
                 add("warning", "LINK_COVALENT_LIGAND",
                     f"{link.conn_id}: covalent link touches {sorted(comps)}; "
-                    "direct-CIF path has covalent=[]", link)
+                    "ligand-ligand links merge the ligands into one composite "
+                    "ligand, as LINK records do on the PDB route", link)
 
         if all(found):
             metal = [_is_metal(a.atomic_num) for a in found]
@@ -813,6 +815,39 @@ def normalize_cif(src, dst, policy: NormalizePolicy = NORMALIZE_ALL):
                 new_loop.add_row([c[r] for c in cols])
     doc.write_file(str(dst))
     return report
+
+
+def link_residue_pairs(meta: CifMetadata, ob_atoms: Sequence[ObAtomView],
+                       kinds=("covalent", "metal_coordination")):
+    """Resolve _struct_conn rows to Open Babel residue identifiers.
+
+    Returns ([(conn_id, (resname, chain, resnum), (resname, chain, resnum))],
+    n_skipped). Links to symmetry mates and links whose atoms cannot be
+    resolved or matched are skipped. Call BEFORE AddPolarHydrogens.
+    """
+    mapping = map_to_openbabel(meta, ob_atoms)
+    by_idx = {o.idx: o for o in ob_atoms}
+    index = _atom_index(meta.atoms)
+    out, skipped = [], 0
+    for link in meta.links:
+        if link.kind not in kinds:
+            continue
+        if (link.ptnr1.symmetry not in IDENTITY_SYMMETRY
+                or link.ptnr2.symmetry not in IDENTITY_SYMMETRY):
+            skipped += 1
+            continue
+        ends = []
+        for ref in (link.ptnr1, link.ptnr2):
+            hits = _resolve(ref, index)
+            if len(hits) != 1 or hits[0].row not in mapping.matched:
+                break
+            o = by_idx[mapping.matched[hits[0].row]]
+            ends.append((o.resname, o.chain, o.resnum))
+        else:
+            out.append((link.conn_id, ends[0], ends[1]))
+            continue
+        skipped += 1
+    return out, skipped
 
 
 def author_to_ob_chains(meta: CifMetadata) -> dict[str, tuple[str, ...]]:

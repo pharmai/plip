@@ -30,8 +30,10 @@ def cif_limitations(normalized: bool, author_ids: bool) -> str:
             'Model selection, alternate locations and insertion codes are '
             'not independently validated.')
     parts.append(
-        'Modified residues and structural links are not independently '
-        'validated, and covalent links are not used.')
+        'Modified residues are only excluded as ligands. Covalent and '
+        'metal-coordination links from _struct_conn merge linked ligands '
+        'into composite ligands, as LINK records do on the PDB route; '
+        'links to symmetry mates are ignored.')
     parts.append(CIF_BOND_ORDER_NOTE)
     return ' '.join(parts)
 
