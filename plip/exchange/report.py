@@ -8,7 +8,34 @@ from typing import TextIO
 
 from plip.basic import config
 from plip.basic.config import __version__
+from plip.structure.cif_metadata import CIF_BOND_ORDER_NOTE
 from plip.structure.preparation import PDBComplex, PLInteraction
+
+
+def cif_limitations(normalized: bool, author_ids: bool) -> str:
+    """Input-limitation text for direct mmCIF reports."""
+    parts = ['Experimental direct mmCIF loading.']
+    if normalized:
+        parts.append(
+            'The analysed structure is a normalized copy of the input. The '
+            'normalization element lists every change (element case, '
+            'alternate locations resolved to one conformer per residue, '
+            'hydrogens, identifiers).')
+        if author_ids:
+            parts.append(
+                'Residues with insertion codes were renumbered; their '
+                'numbers differ from the deposited author numbers.')
+    else:
+        parts.append(
+            'Model selection, alternate locations and insertion codes are '
+            'not independently validated.')
+    parts.append(
+        'Modified residues are only excluded as ligands. Covalent and '
+        'metal-coordination links from _struct_conn merge linked ligands '
+        'into composite ligands, as LINK records do on the PDB route; '
+        'links to symmetry mates are ignored.')
+    parts.append(CIF_BOND_ORDER_NOTE)
+    return ' '.join(parts)
 
 
 class StructureReport:
@@ -48,15 +75,30 @@ class StructureReport:
             source_file.text = self.mol.sourcefiles['cifcomplex']
             identifier_scheme = et.SubElement(report, 'identifier_scheme')
             identifier_scheme.text = (
-                'Open Babel atom indices and residue/chain identifiers; '
-                'not necessarily CIF identifiers'
+                'Open Babel atom indices and residue/chain identifiers, '
+                'not CIF author identifiers. Chain letters are '
+                'first-appearance ordinals of label_asym_id; polymer '
+                'residue numbers follow label_seq_id; non-polymer '
+                'residues are numbered 0, so all residues of one '
+                'label_asym_id (for example waters) share one Open '
+                'Babel residue.'
             )
+            if self.mol.information.get('cif_author_ids'):
+                identifier_scheme.text = (
+                    'Normalized copy with author identifiers written into '
+                    'label_asym_id and label_seq_id. Residue numbers and '
+                    'hetero residues follow auth_seq_id. Chain letters are '
+                    'still Open Babel first-appearance ordinals of the '
+                    'author chain IDs; see the normalization element for '
+                    'the author chain to letter map.'
+                )
+            normalization = et.SubElement(report, 'normalization')
+            normalization.text = str(
+                self.mol.information.get('cif_normalization') or 'none')
             limitations = et.SubElement(report, 'input_limitations')
-            limitations.text = (
-                'Experimental direct mmCIF loading. Model selection, '
-                'alternate locations, insertion codes, modified residues '
-                'and structural links are not independently validated.'
-            )
+            limitations.text = cif_limitations(
+                bool(self.mol.information.get('cif_normalization')),
+                bool(self.mol.information.get('cif_author_ids')))
         else:
             pdbid = et.SubElement(report, 'pdbid')
             pdbid.text = self.mol.pymol_name.upper()
@@ -77,7 +119,7 @@ class StructureReport:
             e.text = exlig
         covalent = et.SubElement(report, 'covlinkages')
         if direct_cif:
-            covalent.set('status', 'not_independently_validated')
+            covalent.set('status', 'from_struct_conn_not_independently_validated')
         for i, covlinkage in enumerate(self.mol.covalent):
             e = et.SubElement(covalent, 'covlinkage', id=str(i + 1))
             f1 = et.SubElement(e, 'res1')
@@ -108,11 +150,9 @@ class StructureReport:
                 'chain/residue identifiers are from Open Babel, not '
                 'necessarily from the CIF.'
             )
-            textlines.append(
-                'Model selection, alternate locations, insertion codes, '
-                'modified residues and structural links are not '
-                'independently validated.\n'
-            )
+            textlines.append(cif_limitations(
+                bool(self.mol.information.get('cif_normalization')),
+                bool(self.mol.information.get('cif_author_ids'))) + '\n')
         else:
             textlines.append(f'Analysis was done on model {config.MODEL}.\n')
         return textlines

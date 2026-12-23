@@ -101,7 +101,7 @@ class TestDirectCifReports(unittest.TestCase):
             self.assertIn("Open Babel", root.findtext("identifier_scheme"))
             self.assertEqual(
                 root.find("covlinkages").get("status"),
-                "not_independently_validated",
+                "from_struct_conn_not_independently_validated",
             )
             self.assertIsNone(root.find("pdbfile"))
             self.assertIsNone(root.find("pdbfixes"))

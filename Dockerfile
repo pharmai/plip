@@ -9,7 +9,8 @@ RUN apt-get update && apt-get install -y \
     pymol \
     python3-lxml \
     python3-openbabel \
-    python3-pymol; \
+    python3-pymol \
+    python3-gemmi; \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # copy PLIP source code

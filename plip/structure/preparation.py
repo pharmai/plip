@@ -45,6 +45,65 @@ from plip.structure.records import (
 logger = logger.get_logger()
 
 
+# Standard amino-acid charge atoms used by PLIP's residue-based model.
+# This does not determine protonation or validate residue chemistry.
+_MMCIF_CHARGE_ATOMS = {
+    "ARG": frozenset(("NE", "NH1", "NH2")),
+    "HIS": frozenset(("ND1", "NE2")),
+    "LYS": frozenset(("NZ",)),
+    "ASP": frozenset(("OD1", "OD2")),
+    "GLU": frozenset(("OE1", "OE2")),
+}
+
+
+def _is_charge_sidechain_atom(residue, atom, direct_cif):
+    """Select a standard residue's charge atom for the input format."""
+    if not direct_cif:
+        return residue.GetAtomProperty(atom, 8)
+
+    residue_name = residue.GetName().strip().upper()
+    atom_name = residue.GetAtomID(atom).strip().upper()
+    return atom_name in _MMCIF_CHARGE_ATOMS.get(residue_name, ())
+
+
+# Candidate atoms for standard amino acids in direct mmCIF input.
+# Names alone do not establish protonation or actual metal coordination.
+_MMCIF_METAL_SIDECHAIN_ATOMS = {
+    "ASP": frozenset(("OD1", "OD2")),
+    "GLU": frozenset(("OE1", "OE2")),
+    "SER": frozenset(("OG",)),
+    "THR": frozenset(("OG1",)),
+    "TYR": frozenset(("OH",)),
+    "HIS": frozenset(("ND1", "NE2")),
+    "CYS": frozenset(("SG",)),
+}
+
+_STANDARD_AMINO_ACIDS = frozenset((
+    "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY",
+    "HIS", "ILE", "LEU", "LYS", "MET", "PHE", "PRO", "SER",
+    "THR", "TRP", "TYR", "VAL",
+))
+
+
+def _is_metal_sidechain_atom(residue, atom, direct_cif):
+    if not direct_cif:
+        return residue.GetAtomProperty(atom, 8)
+    name = residue.GetName().strip().upper()
+    atom_name = residue.GetAtomID(atom).strip().upper()
+    return atom_name in _MMCIF_METAL_SIDECHAIN_ATOMS.get(name, ())
+
+
+def _is_metal_mainchain_atom(residue, atom, direct_cif):
+    if not direct_cif:
+        return residue.GetAtomProperty(atom, 2)
+    name = residue.GetName().strip().upper()
+    atom_name = residue.GetAtomID(atom).strip().upper()
+    return (
+        name in _STANDARD_AMINO_ACIDS
+        and atom_name in ("O", "OXT")
+    )
+
+
 class PDBParser:
     def __init__(self, pdbpath: str, as_string: bool) -> None:
         self.as_string = as_string
@@ -203,7 +262,9 @@ class PDBParser:
                 return None, lastnum
             # Sometimes, converted PDB structures contain PDBQT atom types. Fix that.
             for pdbqttype in pdbqt_conversion:
-                if pdbline.strip().endswith(pdbqttype):
+                # An ion whose residue name equals the type (NA, OS) is a
+                # real element, not a PDBQT atom type (NA -> N, OS -> O).
+                if pdbline.strip().endswith(pdbqttype) and pdbline[17:20].strip() != pdbqttype:
                     pdbline = pdbline.strip()[:-2] + ' ' + pdbqt_conversion[pdbqttype] + '\n'
                     self.num_fixed_lines += 1
         if pdbline.startswith('HETATM'):
@@ -240,7 +301,9 @@ class PDBParser:
                 return None, lastnum
             # Sometimes, converted PDB structures contain PDBQT atom types. Fix that.
             for pdbqttype in pdbqt_conversion:
-                if pdbline.strip().endswith(pdbqttype):
+                # An ion whose residue name equals the type (NA, OS) is a
+                # real element, not a PDBQT atom type (NA -> N, OS -> O).
+                if pdbline.strip().endswith(pdbqttype) and pdbline[17:20].strip() != pdbqttype:
                     pdbline = pdbline.strip()[:-2] + ' ' + pdbqt_conversion[pdbqttype] + ' '
                     self.num_fixed_lines += 1
         self.num_fixed_lines += 1 if fixed else 0
@@ -445,7 +508,7 @@ class LigandFinder:
         self.mapper.ligandmaps[lig.title] = mapold
         logger.debug('renumerated molecule generated')
 
-        if not config.NOPDBCANMAP:
+        if not config.NOPDBCANMAP and not config.CHAINS:
             atomorder = canonicalize(lig)
         else:
             atomorder = None
@@ -988,11 +1051,9 @@ class PLInteraction:
         #  2. If a ligand atom interacts with several binding site atoms in the same residue,
         #  keep only the one with the closest distance
         for h in hydroph:
-            if not (h.ligatom.idx, h.resnr) in sel2:
-                sel2[(h.ligatom.idx, h.resnr)] = h
-            else:
-                if sel2[(h.ligatom.idx, h.resnr)].distance > h.distance:
-                    sel2[(h.ligatom.idx, h.resnr)] = h
+            key = (h.ligatom.idx, h.reschain, h.resnr)
+            if key not in sel2 or sel2[key].distance > h.distance:
+                sel2[key] = h
         hydroph = [h for h in sel2.values()]
         hydroph_final = []
         #  3. If a protein atom interacts with several neighboring ligand atoms, just keep the one with the closest dist
@@ -1000,11 +1061,9 @@ class PLInteraction:
             # the ligand also consists of amino acid residues, repeat step 2 just the other way around
             sel3 = {}
             for h in hydroph:
-                if not (h.bsatom.idx, h.resnr_l) in sel3:
-                    sel3[(h.bsatom.idx, h.resnr_l)] = h
-                else:
-                    if sel3[(h.bsatom.idx, h.resnr_l)].distance > h.distance:
-                        sel3[(h.bsatom.idx, h.resnr_l)] = h
+                key = (h.bsatom.idx, h.reschain_l, h.resnr_l)
+                if key not in sel3 or sel3[key].distance > h.distance:
+                    sel3[key] = h
             hydroph_final = [h for h in sel3.values()]
         else:
             # for other ligands find hydrophobic patches for which only the shortest interactions is reported
@@ -1236,7 +1295,7 @@ class BindingSite(Mol):
             a_contributing_orig_idx = []
             if res.GetName() in ('ARG', 'HIS', 'LYS'):  # Arginine, Histidine or Lysine have charged sidechains
                 for a in pybel.ob.OBResidueAtomIter(res):
-                    if a.GetType().startswith('N') and res.GetAtomProperty(a, 8) \
+                    if a.GetType().startswith('N') and _is_charge_sidechain_atom(res, a, self.complex.filetype == 'mcif') \
                             and not self.Mapper.mapid(a.GetIdx(), mtype='protein') in self.altconf:
                         a_contributing.append(pybel.Atom(a))
                         a_contributing_orig_idx.append(self.Mapper.mapid(a.GetIdx(), mtype='protein'))
@@ -1250,7 +1309,7 @@ class BindingSite(Mol):
                                                reschain=res.GetChain()))
             elif res.GetName() in ('GLU', 'ASP'):  # Aspartic or Glutamic Acid
                 for a in pybel.ob.OBResidueAtomIter(res):
-                    if a.GetType().startswith('O') and res.GetAtomProperty(a, 8) \
+                    if a.GetType().startswith('O') and _is_charge_sidechain_atom(res, a, self.complex.filetype == 'mcif') \
                             and not self.Mapper.mapid(a.GetIdx(), mtype='protein') in self.altconf:
                         a_contributing.append(pybel.Atom(a))
                         a_contributing_orig_idx.append(self.Mapper.mapid(a.GetIdx(), mtype='protein'))
@@ -1290,10 +1349,16 @@ class BindingSite(Mol):
         This can be any main chain oxygen atom or oxygen, nitrogen and sulfur from specific amino acids"""
         a_set = []
         for res in pybel.ob.OBResidueIter(mol.OBMol):
+            if (
+                self.complex.filetype == "mcif"
+                and config.CHAINS is not None
+                and not residue_belongs_to_receptor(res, self.regions)
+            ):
+                continue
             restype, reschain, resnr = res.GetName().upper(), res.GetChain(), res.GetNum()
             if restype in ['ASP', 'GLU', 'SER', 'THR', 'TYR']:  # Look for oxygens here
                 for a in pybel.ob.OBResidueAtomIter(res):
-                    if a.GetType().startswith('O') and res.GetAtomProperty(a, 8) \
+                    if a.GetType().startswith('O') and _is_metal_sidechain_atom(res, a, self.complex.filetype == 'mcif') \
                             and not self.Mapper.mapid(a.GetIdx(), mtype='protein') in self.altconf:
                         atom_orig_idx = self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid)
                         a_set.append(ProteinMetalBinding(
@@ -1302,7 +1367,7 @@ class BindingSite(Mol):
                             location='protein.sidechain'))
             if restype == 'HIS':  # Look for nitrogen here
                 for a in pybel.ob.OBResidueAtomIter(res):
-                    if a.GetType().startswith('N') and res.GetAtomProperty(a, 8) \
+                    if a.GetType().startswith('N') and _is_metal_sidechain_atom(res, a, self.complex.filetype == 'mcif') \
                             and not self.Mapper.mapid(a.GetIdx(), mtype='protein') in self.altconf:
                         atom_orig_idx = self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid)
                         a_set.append(ProteinMetalBinding(
@@ -1311,7 +1376,7 @@ class BindingSite(Mol):
                             location='protein.sidechain'))
             if restype == 'CYS':  # Look for sulfur here
                 for a in pybel.ob.OBResidueAtomIter(res):
-                    if a.GetType().startswith('S') and res.GetAtomProperty(a, 8) \
+                    if a.GetType().startswith('S') and _is_metal_sidechain_atom(res, a, self.complex.filetype == 'mcif') \
                             and not self.Mapper.mapid(a.GetIdx(), mtype='protein') in self.altconf:
                         atom_orig_idx = self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid)
                         a_set.append(ProteinMetalBinding(
@@ -1319,7 +1384,7 @@ class BindingSite(Mol):
                             restype=restype, resnr=resnr, reschain=reschain,
                             location='protein.sidechain'))
             for a in pybel.ob.OBResidueAtomIter(res):  # All main chain oxygens
-                if a.GetType().startswith('O') and res.GetAtomProperty(a, 2) \
+                if a.GetType().startswith('O') and _is_metal_mainchain_atom(res, a, self.complex.filetype == 'mcif') \
                         and not self.Mapper.mapid(a.GetIdx(), mtype='protein') in self.altconf and restype != 'HOH':
                     atom_orig_idx = self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid)
                     a_set.append(ProteinMetalBinding(
@@ -1457,7 +1522,7 @@ class Ligand(Mol):
                 a_contributing_orig_idx = []
                 if res.GetName() in ('ARG', 'HIS', 'LYS'):  # Arginine, Histidine or Lysine have charged sidechains
                     for a in pybel.ob.OBResidueAtomIter(res):
-                        if a.GetType().startswith('N') and res.GetAtomProperty(a, 8) \
+                        if a.GetType().startswith('N') and _is_charge_sidechain_atom(res, a, self.complex.filetype == 'mcif') \
                                 and not self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid) in self.altconf:
                             a_contributing.append(pybel.Atom(a))
                             a_contributing_orig_idx.append(self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid))
@@ -1472,7 +1537,7 @@ class Ligand(Mol):
                         ))
                 elif res.GetName() in ('GLU', 'ASP'):  # Aspartic or Glutamic Acid
                     for a in pybel.ob.OBResidueAtomIter(res):
-                        if a.GetType().startswith('O') and res.GetAtomProperty(a, 8) \
+                        if a.GetType().startswith('O') and _is_charge_sidechain_atom(res, a, self.complex.filetype == 'mcif') \
                                 and not self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid) in self.altconf:
                             a_contributing.append(pybel.Atom(a))
                             a_contributing_orig_idx.append(self.Mapper.mapid(a.GetIdx(), mtype=self.mtype, bsid=self.bsid))
@@ -1565,6 +1630,84 @@ class Ligand(Mol):
                                       location='ligand', orig_atom=self.Mapper.id_to_atom(a_orig_idx)))
 
         return a_set
+
+
+def _validate_mmcif_chains(obmol, chains):
+    """Validate direct-CIF chain groups against Open Babel residues."""
+    if (
+        not isinstance(chains, (list, tuple))
+        or len(chains) != 2
+        or any(not isinstance(group, (list, tuple)) or not group for group in chains)
+        or any(
+            not isinstance(chain, str)
+            or not chain
+            or chain != chain.strip()
+            for group in chains
+            for chain in group
+        )
+    ):
+        raise ValueError(
+            "Direct mmCIF --chains requires non-empty receptor "
+            "and ligand chain groups"
+        )
+
+    receptor_chains, ligand_chains = chains
+
+    if (
+        len(set(receptor_chains)) != len(receptor_chains)
+        or len(set(ligand_chains)) != len(ligand_chains)
+    ):
+        raise ValueError("Direct mmCIF --chains contains duplicate chain IDs")
+
+    overlap = set(receptor_chains) & set(ligand_chains)
+    if overlap:
+        raise ValueError(
+            "Direct mmCIF receptor and ligand chains overlap: "
+            f"{sorted(overlap)}"
+        )
+
+    residues = list(pybel.ob.OBResidueIter(obmol))
+    receptor_available = {
+        res.GetChain()
+        for res in residues
+        if res.GetResidueProperty(0)
+    }
+    # Match getpeptides() with KEEPMOD disabled. Require a non-water
+    # residue with at least one heavy atom that can actually be extracted.
+    ligand_available = {
+        res.GetChain()
+        for res in residues
+        if not res.GetResidueProperty(9)
+        and not LigandFinder.is_het_residue(res)
+        and any(
+            atom.GetAtomicNum() != 1
+            for atom in pybel.ob.OBResidueAtomIter(res)
+        )
+    }
+
+    missing_receptors = set(receptor_chains) - receptor_available
+    missing_ligands = set(ligand_chains) - ligand_available
+    if missing_receptors or missing_ligands:
+        raise ValueError(
+            "Direct mmCIF --chains could not find eligible Open Babel "
+            f"chains: receptor={sorted(missing_receptors)}, "
+            f"ligand={sorted(missing_ligands)}"
+        )
+
+
+def _read_mmcif_modres(path):
+    """Component IDs of modified residues from _pdbx_struct_mod_residue.
+
+    Equivalent to the residue names on the PDB route's MODRES records.
+    """
+    from gemmi import cif
+    block = cif.read(str(path)).sole_block()
+    for tag in ("label_comp_id", "auth_comp_id"):
+        table = block.find("_pdbx_struct_mod_residue.", [tag])
+        if len(table) > 0:
+            names = {cif.as_string(row[0]).strip() for row in table}
+            return {n for n in names if n not in ("", ".", "?")}
+    return set()
 
 
 class PDBComplex:
@@ -1712,9 +1855,15 @@ class PDBComplex:
         """Experimentally load a local mmCIF directly through Open Babel.
 
         Uses Open Babel atom indices and residue/chain identifiers, not
-        necessarily the identifiers from the CIF. Does not independently
-        validate model selection, alternate locations, insertion codes,
-        modified residues or explicit structural links.
+        necessarily the identifiers from the CIF. Without CIF_NORMALIZE,
+        model selection, alternate locations and insertion codes are not
+        independently validated (such files are refused). With
+        CIF_NORMALIZE, a normalized copy is analysed and every change is
+        logged; CIF_AUTHOR_IDS additionally writes author identifiers and
+        renumbers insertion-code residues. Modified residues are read from
+        _pdbx_struct_mod_residue and excluded as ligands. _struct_conn
+        covalent and metal links merge linked ligands into composite
+        ligands. Bond orders are perceived from geometry.
 
         Supports experimental analysis, reports and visualization.
         CIF visualization validates atom mapping against PyMOL at runtime.
@@ -1727,9 +1876,15 @@ class PDBComplex:
                 "Direct mmCIF loading does not support model selection"
             )
 
+        if config.CIF_NORMALIZE and config.NOHYDRO:
+            raise ValueError(
+                "--nohydro is not supported together with --cif-normalize: "
+                "the normalized copy has its input hydrogens removed and "
+                "ligand valences are degraded without polar hydrogens"
+            )
+
         if (
             config.INTRA is not None
-            or config.CHAINS is not None
             or config.REGIONS is not None
             or config.ALTLOC
             or config.DNARECEPTOR
@@ -1737,7 +1892,7 @@ class PDBComplex:
         ):
             raise ValueError(
                 "Direct mmCIF loading currently supports only default "
-                "small-molecule and experimental peptide-chain modes"
+                "small-molecule, peptide-chain and chain-pair modes"
             )
 
         cifpath = os.fsdecode(cifpath)
@@ -1747,7 +1902,38 @@ class PDBComplex:
             )
 
         try:
-            molecule = next(pybel.readfile("mcif", cifpath))
+            # Metadata-only checks first: refuse multi-model, altloc,
+            # insertion-code and chain-overflow files before Open Babel
+            # spends time reading them.
+            from plip.structure.cif_metadata import (
+                NormalizePolicy, normalize_cif, precheck_cif)
+            read_path = cifpath
+            if config.CIF_NORMALIZE:
+                # Analyse a normalized copy and keep it next to the reports,
+                # so the analysed input is documented and reproducible.
+                create_folder_if_not_exists(self.output_path)
+                stem = os.path.splitext(os.path.basename(cifpath))[0]
+                read_path = os.path.join(
+                    self.output_path, f"{stem}_normalized.cif")
+                # Input hydrogens are stripped (as the PDB route does)
+                # unless the user asked to keep them with --nohydro.
+                norm_report = normalize_cif(
+                    cifpath, read_path,
+                    NormalizePolicy(True, True, not config.NOHYDRO,
+                                    config.CIF_AUTHOR_IDS,
+                                    config.CIF_AUTHOR_IDS))
+                self.information['cif_normalization'] = norm_report.summary()
+                self.information['cif_author_ids'] = config.CIF_AUTHOR_IDS
+                self.information['cif_insertion_map'] = (
+                    norm_report.insertion_map or {})
+                if norm_report.insertion_map:
+                    logger.info(
+                        'insertion-code renumbering (author -> analysed '
+                        f'number): {norm_report.insertion_map}')
+                logger.warning(f"mmCIF normalization: {norm_report.summary()}; "
+                               f"analysing {read_path}")
+            cif_meta = precheck_cif(read_path)
+            molecule = next(pybel.readfile("mcif", read_path))
         except StopIteration as exc:
             raise ValueError("Open Babel returned no molecule for the CIF") from exc
 
@@ -1764,6 +1950,22 @@ class PDBComplex:
                     f"Open Babel residue identifier collision: {key!r}"
                 )
             seen_residues.add(key)
+
+        if config.CHAINS is not None:
+            _validate_mmcif_chains(obmol, config.CHAINS)
+
+        # Read-only validation of the CIF against Open Babel's reading of it.
+        # Refuses Open Babel atomic number 0, unsupported models/altlocs/
+        # insertion codes, residue merges and ambiguous chain requests.
+        from plip.structure.cif_metadata import validate_direct_cif
+        requested_chains = [
+            chain for group in (config.CHAINS or ()) for chain in group
+        ] + list(config.PEPTIDES or ())
+        _, cif_issues = validate_direct_cif(
+            cifpath, obmol, requested_chains, meta=cif_meta)
+        for issue in cif_issues:
+            if issue.severity == "warning":
+                logger.warning(f"mmCIF check {issue.code}: {issue.message}")
 
         input_atoms = list(pybel.ob.OBMolAtomIter(obmol))
         for atom in input_atoms:
@@ -1793,16 +1995,20 @@ class PDBComplex:
             for atom in input_atoms:
                 assign_h(atom)
 
+        from plip.structure.cif_metadata import CIF_BOND_ORDER_NOTE
         logger.warning(
             "Experimental direct mmCIF loading uses Open Babel identifiers. "
-            "Models, alternate locations, insertion codes, modified residues "
-            "and structural links are not independently validated. "
-            "Chemistry and results require validation."
+            "Modified residues are only excluded as ligands, and "
+            "_struct_conn links are only used for composite ligands; "
+            "without --cif-normalize, models, alternate "
+            "locations and insertion codes are not either (with it, every "
+            "change is logged). Chemistry and results require validation."
         )
+        logger.warning(CIF_BOND_ORDER_NOTE)
 
         self.protcomplex = molecule
         self.filetype = "mcif"
-        self.sourcefiles["cifcomplex"] = cifpath
+        self.sourcefiles["cifcomplex"] = read_path
         self.sourcefiles["filename"] = os.path.basename(cifpath)
         self.pymol_name = os.path.splitext(os.path.basename(cifpath))[0]
         self.pymol_name = (
@@ -1817,10 +2023,28 @@ class PDBComplex:
         self.Mapper.reversed_proteinmap = {idx: idx for idx in indices}
         self.Mapper.original_structure = obmol
 
-        # No CIF metadata adapter exists yet for these properties.
+        # No CIF metadata adapter exists yet for altlocs.
         self.altconf = []
-        self.modres = set()
-        self.covalent = []
+        # _struct_conn covale/metalc rows play the role of LINK records, so
+        # linked ligands (e.g. ADP + Mg, glycans, ligand + metal) become
+        # composite ligands as on the PDB route.
+        from plip.structure.cif_metadata import (
+            extract_ob_atoms, link_residue_pairs)
+        link_pairs, link_skipped = link_residue_pairs(
+            cif_meta, extract_ob_atoms(obmol))
+        self.covalent = [
+            CovalentLink(id1=a[0], chain1=a[1], pos1=a[2], conf1='',
+                         id2=b[0], chain2=b[1], pos2=b[2], conf2='')
+            for _, a, b in link_pairs]
+        if link_pairs or link_skipped:
+            logger.info(f"{len(link_pairs)} _struct_conn links used for "
+                        f"composite ligands, {link_skipped} skipped "
+                        "(symmetry mates or unresolved)")
+        # Modified residues are not ligands, as on the PDB route (MODRES).
+        self.modres = _read_mmcif_modres(read_path)
+        if self.modres:
+            logger.info(f"modified residues excluded as ligands: "
+                        f"{sorted(self.modres)}")
 
         finder = LigandFinder(
             molecule, self.altconf, self.modres, self.covalent, self.Mapper

@@ -1,4 +1,4 @@
-__version__ = '3.1.0b1'
+__version__ = '3.1.0b2'
 __maintainer__ = 'PharmAI GmbH (2020-2021) - www.pharm.ai - hello@pharm.ai'
 __citation_information__ = "Schake,P. Bolz,SN. et al. PLIP 2025: introducing protein–protein interactions to the protein–ligand interaction profiler. " \
                            "Nucl. Acids Res. (10 May 2025), gkaf361. doi: 10.1093/nar/gkaf361"
@@ -35,6 +35,8 @@ MODEL: int = 1  # The model to be selected for multi-model structures (default =
 CHAINS: list[list[str]] | None = None  # Define chains for protein-protein interaction detection
 REGIONS: list[tuple[dict[str, list[int]], dict[str, list[int]] | None]] | None = None
 COMPRESS: bool = False  # Compress XML and TXT report files
+CIF_NORMALIZE: bool = False  # Direct mmCIF: analyse a normalized copy (element case, altlocs)
+CIF_AUTHOR_IDS: bool = False  # With CIF_NORMALIZE: use author chain/residue identifiers
 
 
 # Configuration file for Protein-Ligand Interaction Profiler (PLIP)
