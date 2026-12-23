@@ -1861,8 +1861,9 @@ class PDBComplex:
         CIF_NORMALIZE, a normalized copy is analysed and every change is
         logged; CIF_AUTHOR_IDS additionally writes author identifiers and
         renumbers insertion-code residues. Modified residues are read from
-        _pdbx_struct_mod_residue and excluded as ligands. Covalent links
-        are not used, and bond orders are perceived from geometry.
+        _pdbx_struct_mod_residue and excluded as ligands. _struct_conn
+        covalent and metal links merge linked ligands into composite
+        ligands. Bond orders are perceived from geometry.
 
         Supports experimental analysis, reports and visualization.
         CIF visualization validates atom mapping against PyMOL at runtime.
@@ -1997,8 +1998,9 @@ class PDBComplex:
         from plip.structure.cif_metadata import CIF_BOND_ORDER_NOTE
         logger.warning(
             "Experimental direct mmCIF loading uses Open Babel identifiers. "
-            "Modified residues and structural links are not independently "
-            "validated; without --cif-normalize, models, alternate "
+            "Modified residues are only excluded as ligands, and "
+            "_struct_conn links are only used for composite ligands; "
+            "without --cif-normalize, models, alternate "
             "locations and insertion codes are not either (with it, every "
             "change is logged). Chemistry and results require validation."
         )

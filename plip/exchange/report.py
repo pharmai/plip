@@ -119,7 +119,7 @@ class StructureReport:
             e.text = exlig
         covalent = et.SubElement(report, 'covlinkages')
         if direct_cif:
-            covalent.set('status', 'not_independently_validated')
+            covalent.set('status', 'from_struct_conn_not_independently_validated')
         for i, covlinkage in enumerate(self.mol.covalent):
             e = et.SubElement(covalent, 'covlinkage', id=str(i + 1))
             f1 = et.SubElement(e, 'res1')
