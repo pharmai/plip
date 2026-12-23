@@ -452,7 +452,9 @@ def check_supported(meta: CifMetadata, policy: SupportPolicy = STRICT_V1):
 
     if meta.modres:
         add("warning", "MODRES_PRESENT",
-            f"{len(meta.modres)} modified residue(s) declared; not interpreted")
+            f"{len(meta.modres)} modified residue(s) declared; direct-CIF "
+            "loading excludes them as ligands but does not otherwise "
+            "interpret them")
 
     index = _atom_index(meta.atoms)
     for link in meta.links:
@@ -523,6 +525,7 @@ class NormalizeReport:
     chain_relabel: dict = None       # author chain -> OB letter
     rows_relabeled: int = 0
     insertions_renumbered: int = 0
+    insertion_map: dict = None       # 'A:52A' -> '301'
     links_renumbered: int = 0
 
     def summary(self) -> str:
@@ -536,6 +539,12 @@ class NormalizeReport:
                 out += (f"; {self.insertions_renumbered} insertion-code "
                         "residues renumbered above the chain maximum, "
                         f"{self.links_renumbered} link entries updated")
+                if self.insertion_map:
+                    items = list(self.insertion_map.items())
+                    shown = ", ".join(f"{k}->{v}" for k, v in items[:50])
+                    more = (f", +{len(items) - 50} more"
+                            if len(items) > 50 else "")
+                    out += f" (author -> analysed: {shown}{more})"
         return out
 
     def _base_summary(self) -> str:
@@ -762,6 +771,8 @@ def normalize_cif(src, dst, policy: NormalizePolicy = NORMALIZE_ALL):
                     cols[asq][r] = newnum[k]
                     cols[ins][r] = "?"
             report.insertions_renumbered = len(newnum)
+            report.insertion_map = {
+                f"{k[0]}:{k[1]}{k[2]}": v for k, v in newnum.items()}
             if newnum:
                 try:
                     ll = block.find_loop("_struct_conn.id").get_loop()

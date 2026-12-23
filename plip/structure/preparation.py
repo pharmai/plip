@@ -1691,6 +1691,21 @@ def _validate_mmcif_chains(obmol, chains):
         )
 
 
+def _read_mmcif_modres(path):
+    """Component IDs of modified residues from _pdbx_struct_mod_residue.
+
+    Equivalent to the residue names on the PDB route's MODRES records.
+    """
+    from gemmi import cif
+    block = cif.read(str(path)).sole_block()
+    for tag in ("label_comp_id", "auth_comp_id"):
+        table = block.find("_pdbx_struct_mod_residue.", [tag])
+        if len(table) > 0:
+            names = {cif.as_string(row[0]).strip() for row in table}
+            return {n for n in names if n not in ("", ".", "?")}
+    return set()
+
+
 class PDBComplex:
     """Contains a collection of objects associated with a PDB complex, i.e. one or several ligands and their binding
     sites as well as information about the pliprofiler between them. Provides functions to load and prepare input files
@@ -1836,9 +1851,14 @@ class PDBComplex:
         """Experimentally load a local mmCIF directly through Open Babel.
 
         Uses Open Babel atom indices and residue/chain identifiers, not
-        necessarily the identifiers from the CIF. Does not independently
-        validate model selection, alternate locations, insertion codes,
-        modified residues or explicit structural links.
+        necessarily the identifiers from the CIF. Without CIF_NORMALIZE,
+        model selection, alternate locations and insertion codes are not
+        independently validated (such files are refused). With
+        CIF_NORMALIZE, a normalized copy is analysed and every change is
+        logged; CIF_AUTHOR_IDS additionally writes author identifiers and
+        renumbers insertion-code residues. Modified residues are read from
+        _pdbx_struct_mod_residue and excluded as ligands. Covalent links
+        are not used, and bond orders are perceived from geometry.
 
         Supports experimental analysis, reports and visualization.
         CIF visualization validates atom mapping against PyMOL at runtime.
@@ -1849,6 +1869,13 @@ class PDBComplex:
         if config.MODEL != 1:
             raise ValueError(
                 "Direct mmCIF loading does not support model selection"
+            )
+
+        if config.CIF_NORMALIZE and config.NOHYDRO:
+            raise ValueError(
+                "--nohydro is not supported together with --cif-normalize: "
+                "the normalized copy has its input hydrogens removed and "
+                "ligand valences are degraded without polar hydrogens"
             )
 
         if (
@@ -1892,6 +1919,12 @@ class PDBComplex:
                                     config.CIF_AUTHOR_IDS))
                 self.information['cif_normalization'] = norm_report.summary()
                 self.information['cif_author_ids'] = config.CIF_AUTHOR_IDS
+                self.information['cif_insertion_map'] = (
+                    norm_report.insertion_map or {})
+                if norm_report.insertion_map:
+                    logger.info(
+                        'insertion-code renumbering (author -> analysed '
+                        f'number): {norm_report.insertion_map}')
                 logger.warning(f"mmCIF normalization: {norm_report.summary()}; "
                                f"analysing {read_path}")
             cif_meta = precheck_cif(read_path)
@@ -1984,10 +2017,14 @@ class PDBComplex:
         self.Mapper.reversed_proteinmap = {idx: idx for idx in indices}
         self.Mapper.original_structure = obmol
 
-        # No CIF metadata adapter exists yet for these properties.
+        # No CIF metadata adapter exists yet for altlocs and covalent links.
         self.altconf = []
-        self.modres = set()
         self.covalent = []
+        # Modified residues are not ligands, as on the PDB route (MODRES).
+        self.modres = _read_mmcif_modres(read_path)
+        if self.modres:
+            logger.info(f"modified residues excluded as ligands: "
+                        f"{sorted(self.modres)}")
 
         finder = LigandFinder(
             molecule, self.altconf, self.modres, self.covalent, self.Mapper
