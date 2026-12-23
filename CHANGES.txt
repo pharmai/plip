@@ -52,6 +52,7 @@ Changelog
   atom-type conversion to nitrogen/oxygen and lost their metal identity.
   They are now kept as metals, so PDB reports for entries with Na or Os
   ions can contain new metal complexes (seen with 6LZH).
+* New dependency: gemmi (used for direct mmCIF input).
 
 # 3.1.0b1
 * Add experimental direct mmCIF input via Open Babel for small-molecule
