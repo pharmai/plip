@@ -123,6 +123,32 @@ def _required_cif_ids(data):
     return ids
 
 
+def _drop_coordinate_less_atoms(object_name):
+    """Remove atoms that PyMOL's CIF reader created without state-1
+    coordinates (placeholder CA atoms). cmd.alter visits them, but they have
+    no counterpart in the Open Babel input. Done before the index mapping is
+    built, because PyMOL renumbers `index` after a removal."""
+    visible, allatoms = set(), []
+    cmd.iterate_state(1, object_name, "visible.add(index)",
+                      space={"visible": visible})
+    cmd.iterate(object_name, "allatoms.append((index, name))",
+                space={"allatoms": allatoms})
+    extra = [(i, n) for i, n in allatoms if i not in visible]
+    if not extra:
+        return
+    bad = sorted({n for _, n in extra if n.strip().upper() != "CA"})
+    if bad:
+        raise ValueError(
+            f"PyMOL created {len(extra)} atoms without coordinates, "
+            f"including non-CA names {bad[:5]}; refusing to remove them"
+        )
+    logger.debug(f"removing {len(extra)} coordinate-less CA atoms "
+                 "added by PyMOL's CIF reader")
+    cmd.alter(object_name, "q = q if index in visible else -1.0",
+              space={"visible": visible})
+    cmd.remove(f"({object_name}) and q < 0")
+
+
 def _load_direct_cif(data, object_name):
     """Load, validate and assign Open Babel IDs within a PyMOL object."""
     cmd.load(data.source_cif_path, object_name)
@@ -139,6 +165,7 @@ def _load_direct_cif(data, object_name):
             "CIF visualization requires exactly one PyMOL state"
         )
 
+    _drop_coordinate_less_atoms(object_name)
     atoms = cmd.get_model(object_name, state=1).atom
     mapping = _map_cif_atoms(data.cif_input_atoms, atoms)
 
