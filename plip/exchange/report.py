@@ -8,7 +8,32 @@ from typing import TextIO
 
 from plip.basic import config
 from plip.basic.config import __version__
+from plip.structure.cif_metadata import CIF_BOND_ORDER_NOTE
 from plip.structure.preparation import PDBComplex, PLInteraction
+
+
+def cif_limitations(normalized: bool, author_ids: bool) -> str:
+    """Input-limitation text for direct mmCIF reports."""
+    parts = ['Experimental direct mmCIF loading.']
+    if normalized:
+        parts.append(
+            'The analysed structure is a normalized copy of the input. The '
+            'normalization element lists every change (element case, '
+            'alternate locations resolved to one conformer per residue, '
+            'hydrogens, identifiers).')
+        if author_ids:
+            parts.append(
+                'Residues with insertion codes were renumbered; their '
+                'numbers differ from the deposited author numbers.')
+    else:
+        parts.append(
+            'Model selection, alternate locations and insertion codes are '
+            'not independently validated.')
+    parts.append(
+        'Modified residues and structural links are not independently '
+        'validated, and covalent links are not used.')
+    parts.append(CIF_BOND_ORDER_NOTE)
+    return ' '.join(parts)
 
 
 class StructureReport:
@@ -69,11 +94,9 @@ class StructureReport:
             normalization.text = str(
                 self.mol.information.get('cif_normalization') or 'none')
             limitations = et.SubElement(report, 'input_limitations')
-            limitations.text = (
-                'Experimental direct mmCIF loading. Model selection, '
-                'alternate locations, insertion codes, modified residues '
-                'and structural links are not independently validated.'
-            )
+            limitations.text = cif_limitations(
+                bool(self.mol.information.get('cif_normalization')),
+                bool(self.mol.information.get('cif_author_ids')))
         else:
             pdbid = et.SubElement(report, 'pdbid')
             pdbid.text = self.mol.pymol_name.upper()
@@ -125,11 +148,9 @@ class StructureReport:
                 'chain/residue identifiers are from Open Babel, not '
                 'necessarily from the CIF.'
             )
-            textlines.append(
-                'Model selection, alternate locations, insertion codes, '
-                'modified residues and structural links are not '
-                'independently validated.\n'
-            )
+            textlines.append(cif_limitations(
+                bool(self.mol.information.get('cif_normalization')),
+                bool(self.mol.information.get('cif_author_ids'))) + '\n')
         else:
             textlines.append(f'Analysis was done on model {config.MODEL}.\n')
         return textlines

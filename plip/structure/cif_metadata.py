@@ -49,6 +49,16 @@ class SupportPolicy:
 
 STRICT_V1 = SupportPolicy()
 
+CIF_BOND_ORDER_NOTE = (
+    "Bond orders are perceived by Open Babel from geometry, because the "
+    "mmCIF coordinate table contains no bond information. For ligands with "
+    "chemically equivalent atoms (for example amidinium, guanidinium, "
+    "carboxylate, sulfate and phosphate groups), the assignment of donor "
+    "and acceptor roles can differ from the PDB route, which reads the "
+    "deposited connectivity. Polar-contact counts for such ligands should "
+    "be treated as approximate."
+)
+
 
 @dataclass(frozen=True)
 class CifAtom:

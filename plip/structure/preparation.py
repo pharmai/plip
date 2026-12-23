@@ -1957,12 +1957,15 @@ class PDBComplex:
             for atom in input_atoms:
                 assign_h(atom)
 
+        from plip.structure.cif_metadata import CIF_BOND_ORDER_NOTE
         logger.warning(
             "Experimental direct mmCIF loading uses Open Babel identifiers. "
-            "Models, alternate locations, insertion codes, modified residues "
-            "and structural links are not independently validated. "
-            "Chemistry and results require validation."
+            "Modified residues and structural links are not independently "
+            "validated; without --cif-normalize, models, alternate "
+            "locations and insertion codes are not either (with it, every "
+            "change is logged). Chemistry and results require validation."
         )
+        logger.warning(CIF_BOND_ORDER_NOTE)
 
         self.protcomplex = molecule
         self.filetype = "mcif"
