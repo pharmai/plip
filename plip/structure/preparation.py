@@ -203,7 +203,9 @@ class PDBParser:
                 return None, lastnum
             # Sometimes, converted PDB structures contain PDBQT atom types. Fix that.
             for pdbqttype in pdbqt_conversion:
-                if pdbline.strip().endswith(pdbqttype):
+                # An ion whose residue name equals the type (NA, OS) is a
+                # real element, not a PDBQT atom type (NA -> N, OS -> O).
+                if pdbline.strip().endswith(pdbqttype) and pdbline[17:20].strip() != pdbqttype:
                     pdbline = pdbline.strip()[:-2] + ' ' + pdbqt_conversion[pdbqttype] + '\n'
                     self.num_fixed_lines += 1
         if pdbline.startswith('HETATM'):
@@ -240,7 +242,9 @@ class PDBParser:
                 return None, lastnum
             # Sometimes, converted PDB structures contain PDBQT atom types. Fix that.
             for pdbqttype in pdbqt_conversion:
-                if pdbline.strip().endswith(pdbqttype):
+                # An ion whose residue name equals the type (NA, OS) is a
+                # real element, not a PDBQT atom type (NA -> N, OS -> O).
+                if pdbline.strip().endswith(pdbqttype) and pdbline[17:20].strip() != pdbqttype:
                     pdbline = pdbline.strip()[:-2] + ' ' + pdbqt_conversion[pdbqttype] + ' '
                     self.num_fixed_lines += 1
         self.num_fixed_lines += 1 if fixed else 0
