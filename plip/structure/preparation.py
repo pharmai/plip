@@ -826,8 +826,12 @@ class Mol:
                 return True
 
         if group in ['carboxylate', 'guanidine'] and atom.atomicnum == 6:  # It's a carbon atom
-            if n_atoms.count(8) == 2 and n_atoms.count(6) == 1:  # It's a carboxylate group
-                return True if group == 'carboxylate' else False
+            if n_atoms.count(8) == 2 and n_atoms.count(6) == 1:
+                # In esters and (hemi)acetals, at least one of the oxygens is bound to a second carbon
+                o_carbons = [[o_neighbor.GetAtomicNum() for o_neighbor in pybel.ob.OBAtomAtomIter(neighbor)].count(6)
+                             for neighbor in pybel.ob.OBAtomAtomIter(atom.OBAtom) if neighbor.GetAtomicNum() == 8]
+                if max(o_carbons) == 1:  # It's a carboxylate group
+                    return True if group == 'carboxylate' else False
             elif n_atoms.count(7) == 3 and len(n_atoms) == 3:  # It's a guanidine group
                 nitro_partners = []
                 for nitro in pybel.ob.OBAtomAtomIter(atom.OBAtom):
