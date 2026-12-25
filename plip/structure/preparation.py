@@ -1695,6 +1695,42 @@ def _validate_mmcif_chains(obmol, chains):
         )
 
 
+def _author_chain_map(obmol, cif_meta, chain_relabel):
+    """Open Babel chain letter -> author chain, from the normalization map.
+
+    chain_relabel maps author chain -> Open Babel letter. Refuses unless it
+    agrees with the first-appearance rule and with the letters actually
+    present in the molecule."""
+    from plip.structure.cif_metadata import expected_ob_chains
+    if expected_ob_chains(cif_meta) != chain_relabel:
+        raise ValueError(
+            "chain relabelling: normalization map "
+            f"{chain_relabel} disagrees with expected Open Babel chains "
+            f"{expected_ob_chains(cif_meta)}")
+    ob_to_author = {v: k for k, v in chain_relabel.items()}
+    if len(ob_to_author) != len(chain_relabel):
+        raise ValueError("chain relabelling: map is not one-to-one")
+    if any(len(a) != 1 or not a.isascii() or not a.isalnum()
+           for a in ob_to_author.values()):
+        raise ValueError(
+            "chain relabelling: author chains must be single alphanumeric "
+            f"characters, got {sorted(ob_to_author.values())}")
+    present = {r.GetChain() for r in pybel.ob.OBResidueIter(obmol)}
+    missing = present - set(ob_to_author)
+    if missing:
+        raise ValueError(
+            f"chain relabelling: Open Babel chains {sorted(missing)} are "
+            "not in the normalization map")
+    return ob_to_author
+
+
+def _apply_author_chains(obmol, ob_to_author):
+    """Rename every residue's chain; the mapping is fixed beforehand, so
+    swapped letters cannot collide."""
+    for residue in pybel.ob.OBResidueIter(obmol):
+        residue.SetChain(ob_to_author[residue.GetChain()])
+
+
 def _read_mmcif_modres(path):
     """Component IDs of modified residues from _pdbx_struct_mod_residue.
 
@@ -1908,6 +1944,7 @@ class PDBComplex:
             from plip.structure.cif_metadata import (
                 NormalizePolicy, normalize_cif, precheck_cif)
             read_path = cifpath
+            chain_relabel = None
             if config.CIF_NORMALIZE:
                 # Analyse a normalized copy and keep it next to the reports,
                 # so the analysed input is documented and reproducible.
@@ -1924,6 +1961,7 @@ class PDBComplex:
                                     config.CIF_AUTHOR_IDS))
                 self.information['cif_normalization'] = norm_report.summary()
                 self.information['cif_author_ids'] = config.CIF_AUTHOR_IDS
+                chain_relabel = norm_report.chain_relabel
                 self.information['cif_insertion_map'] = (
                     norm_report.insertion_map or {})
                 if norm_report.insertion_map:
@@ -1951,9 +1989,6 @@ class PDBComplex:
                 )
             seen_residues.add(key)
 
-        if config.CHAINS is not None:
-            _validate_mmcif_chains(obmol, config.CHAINS)
-
         # Read-only validation of the CIF against Open Babel's reading of it.
         # Refuses Open Babel atomic number 0, unsupported models/altlocs/
         # insertion codes, residue merges and ambiguous chain requests.
@@ -1961,11 +1996,34 @@ class PDBComplex:
         requested_chains = [
             chain for group in (config.CHAINS or ()) for chain in group
         ] + list(config.PEPTIDES or ())
+        relabel = chain_relabel is not None
         _, cif_issues = validate_direct_cif(
-            cifpath, obmol, requested_chains, meta=cif_meta)
+            cifpath, obmol, () if relabel else requested_chains,
+            meta=cif_meta)
         for issue in cif_issues:
-            if issue.severity == "warning":
+            if issue.severity == "warning" and not (
+                    relabel and issue.code == "OB_CHAIN_ORDINAL_DIFFERS"):
                 logger.warning(f"mmCIF check {issue.code}: {issue.message}")
+
+        if relabel:
+            from plip.structure.cif_metadata import author_to_ob_chains
+            unknown = sorted(set(requested_chains)
+                             - set(author_to_ob_chains(cif_meta)))
+            if unknown:
+                raise ValueError(
+                    "requested chains are not polymer author chains in "
+                    f"this file: {unknown}")
+            ob_to_author = _author_chain_map(obmol, cif_meta, chain_relabel)
+            _apply_author_chains(obmol, ob_to_author)
+            self.information['cif_chain_map'] = dict(chain_relabel)
+            changed = {k: v for k, v in ob_to_author.items() if k != v}
+            logger.info(
+                "chain letters set to author chain IDs"
+                + (f" (Open Babel -> author: {changed})" if changed
+                   else " (identical to Open Babel's)"))
+
+        if config.CHAINS is not None:
+            _validate_mmcif_chains(obmol, config.CHAINS)
 
         input_atoms = list(pybel.ob.OBMolAtomIter(obmol))
         for atom in input_atoms:
