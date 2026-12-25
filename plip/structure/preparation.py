@@ -1897,16 +1897,16 @@ class PDBComplex:
         # Create hash with BSRES -> (MINDIST_TO_LIG, AA_TYPE)
         # and refine binding site atom selection with exact threshold
         min_dist = {}
+        lig_x, lig_y, lig_z = np.array([l.coords for l in ligand.mol.atoms]).T
         for r in bs_atoms:
             bs_res_id = ''.join([str(whichresnumber(r)), whichchain(r)])
-            for l in ligand.mol.atoms:
-                distance = euclidean3d(r.coords, l.coords)
-                if bs_res_id not in min_dist:
-                    min_dist[bs_res_id] = (distance, whichrestype(r))
-                elif min_dist[bs_res_id][0] > distance:
-                    min_dist[bs_res_id] = (distance, whichrestype(r))
-                if distance <= config.BS_DIST and r not in bs_atoms_refined:
-                    bs_atoms_refined.append(r)
+            x, y, z = r.coords
+            # Distance to the closest ligand atom
+            distance = np.sqrt((x - lig_x) ** 2 + (y - lig_y) ** 2 + (z - lig_z) ** 2).min()
+            if bs_res_id not in min_dist or min_dist[bs_res_id][0] > distance:
+                min_dist[bs_res_id] = (distance, whichrestype(r))
+            if distance <= config.BS_DIST:
+                bs_atoms_refined.append(r)
         num_bs_atoms = len(bs_atoms_refined)
         logger.info(f'binding site atoms in vicinity ({config.BS_DIST} A max. dist: {num_bs_atoms})')
 
