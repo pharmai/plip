@@ -1695,6 +1695,43 @@ def _validate_mmcif_chains(obmol, chains):
         )
 
 
+def _validate_mmcif_regions(obmol, regions):
+    """Check --regions against the analysed (author-numbered) structure.
+
+    Raises if a chain of a region has no polymer residue among the requested
+    numbers (typo, wrong chain, water/ligand numbers). Individual missing
+    numbers, e.g. unmodelled residues inside a range, only produce a
+    warning, as on the PDB route. Returns {region label: missing numbers}."""
+    available = {}
+    for res in pybel.ob.OBResidueIter(obmol):
+        if res.GetResidueProperty(0) and not LigandFinder.is_het_residue(res):
+            available.setdefault(res.GetChain(), set()).add(res.GetNum())
+    missing = {}
+    for ligand_region, receptor_region in regions:
+        for name, region in (("ligand", ligand_region),
+                             ("receptor", receptor_region)):
+            for chain, numbers in (region or {}).items():
+                present = available.get(chain, set())
+                if not any(n in present for n in numbers):
+                    lo, hi = min(numbers), max(numbers)
+                    span = str(lo) if lo == hi else f"{lo}-{hi}"
+                    raise ValueError(
+                        f"--regions {name} region {chain}:{span} matches no "
+                        "polymer residue of the analysed structure (chains "
+                        f"with polymer residues: {sorted(available)}). Use "
+                        "author chain IDs and numbers; residues with "
+                        "insertion codes are renumbered (see the log)")
+                gone = sorted(set(numbers) - present)
+                if gone:
+                    missing[f"{name} {chain}"] = gone
+    for label, numbers in missing.items():
+        logger.warning(
+            f"--regions {label}: {len(numbers)} requested residue number(s) "
+            f"not present as polymer residues: {numbers[:10]}"
+            f"{' ...' if len(numbers) > 10 else ''}")
+    return missing
+
+
 def _author_chain_map(obmol, cif_meta, chain_relabel):
     """Open Babel chain letter -> author chain, from the normalization map.
 
@@ -1919,16 +1956,22 @@ class PDBComplex:
                 "ligand valences are degraded without polar hydrogens"
             )
 
+        if config.REGIONS is not None and not config.CIF_AUTHOR_IDS:
+            raise ValueError(
+                "Direct mmCIF --regions requires --cif-normalize and "
+                "--cif-author-ids, so that chain letters and residue "
+                "numbers are the author identifiers"
+            )
+
         if (
             config.INTRA is not None
-            or config.REGIONS is not None
             or config.ALTLOC
             or config.DNARECEPTOR
             or config.KEEPMOD
         ):
             raise ValueError(
                 "Direct mmCIF loading currently supports only default "
-                "small-molecule, peptide-chain and chain-pair modes"
+                "small-molecule, peptide-chain, chain-pair and region modes"
             )
 
         cifpath = os.fsdecode(cifpath)
@@ -2024,6 +2067,8 @@ class PDBComplex:
 
         if config.CHAINS is not None:
             _validate_mmcif_chains(obmol, config.CHAINS)
+        if config.REGIONS is not None:
+            _validate_mmcif_regions(obmol, config.REGIONS)
 
         input_atoms = list(pybel.ob.OBMolAtomIter(obmol))
         for atom in input_atoms:

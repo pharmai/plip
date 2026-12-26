@@ -2,6 +2,10 @@ Changelog
 ---------
 
 # 3.1.0b2
+* Direct mmCIF: --regions is supported together with --cif-normalize
+  --cif-author-ids (author chain IDs and residue numbers). A region chain
+  that matches no polymer residue is refused; individual missing numbers
+  are logged as a warning.
 * Direct mmCIF with --cif-author-ids: chain letters are the author chain IDs, so
   --chains and --peptides take author letters. 
 * Add experimental direct mmCIF input via Open Babel for small-molecule
@@ -44,7 +48,8 @@ Changelog
     the PDB route (altloc A).
   - HETATM standard residues (e.g. GLN as ligand) are treated as receptor
     residues, because Open Babel's mcif reader ignores group_PDB.
-  - Chain letters are Open Babel ordinals, not author letters.
+  - Without --cif-author-ids chain letters are Open Babel ordinals, not 
+    author letters.
   - Not supported: model selection (multi-model files), more than 26
     chains, multi-character chain IDs, modified residues beyond excluding
     them as ligands.
