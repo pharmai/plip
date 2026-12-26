@@ -145,11 +145,18 @@ class StructureReport:
         if config.DNARECEPTOR:
             textlines.append('DNA/RNA in structure was chosen to be part of the receptor.')
         if direct_cif:
-            textlines.append(
-                'Experimental direct mmCIF input: atom indices and '
-                'chain/residue identifiers are from Open Babel, not '
-                'necessarily from the CIF.'
-            )
+            if self.mol.information.get('cif_author_ids'):
+                textlines.append(
+                    'Experimental direct mmCIF input: atom indices are from '
+                    'Open Babel; chain and residue identifiers are the author '
+                    'identifiers of the normalized copy.'
+                )
+            else:
+                textlines.append(
+                    'Experimental direct mmCIF input: atom indices and '
+                    'chain/residue identifiers are from Open Babel, not '
+                    'necessarily from the CIF.'
+                )
             textlines.append(cif_limitations(
                 bool(self.mol.information.get('cif_normalization')),
                 bool(self.mol.information.get('cif_author_ids'))) + '\n')
