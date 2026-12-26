@@ -88,9 +88,9 @@ class StructureReport:
                     'Normalized copy with author identifiers written into '
                     'label_asym_id and label_seq_id. Residue numbers and '
                     'hetero residues follow auth_seq_id. Chain letters are '
-                    'still Open Babel first-appearance ordinals of the '
-                    'author chain IDs; see the normalization element for '
-                    'the author chain to letter map.'
+                    'the author chain IDs (single-character chains '
+                    'only); the normalization element lists the author '
+                    'chain to original Open Babel letter map.'
                 )
             normalization = et.SubElement(report, 'normalization')
             normalization.text = str(
