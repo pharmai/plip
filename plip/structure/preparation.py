@@ -1149,38 +1149,38 @@ class PLInteraction:
         """A donor atom already forming a hydrogen bond is not allowed to form a water bridge. Each water molecule
         can only be donor for two water bridges, selecting the constellation with the omega angle closest to 110 deg."""
         donor_atoms_hbonds = [hb.d_orig_idx for hb in hbonds_ldon + hbonds_pdon]
-        wb_dict = {}
-        wb_dict2 = {}
+        candidates = {}
         omega = 110.0
 
-        # Just one hydrogen bond per donor atom
-        # (TODO: looks wrong, what about donor atoms with multiple H? Does PLIP cover that somehow?
-        # and only one donor per water-acceptor combination
-        # (each water-acceptor combo only kept once after this loop,
-        # the one with angle at water closest to omega)
-        for wbridge in [wb for wb in wbridges if wb.d_orig_idx not in donor_atoms_hbonds]:
-            if (wbridge.water_orig_idx, wbridge.a_orig_idx) not in wb_dict:
-                wb_dict[(wbridge.water_orig_idx, wbridge.a_orig_idx)] = wbridge
-            else:
-                if abs(omega - wb_dict[(wbridge.water_orig_idx, wbridge.a_orig_idx)].w_angle) > abs(omega - wbridge.w_angle):
-                    wb_dict[(wbridge.water_orig_idx, wbridge.a_orig_idx)] = wbridge
-        # Just two hydrogen bonds per water molecule
-        # only the two water-acceptor combos with angle closest to omega are kept
-        for wb_tuple in wb_dict:
-            water, acceptor = wb_tuple
-            if water not in wb_dict2:
-                wb_dict2[water] = [(abs(omega - wb_dict[wb_tuple].w_angle), wb_dict[wb_tuple]), ]
-            elif len(wb_dict2[water]) == 1:
-                wb_dict2[water].append((abs(omega - wb_dict[wb_tuple].w_angle), wb_dict[wb_tuple]))
-                wb_dict2[water] = sorted(wb_dict2[water], key=lambda x: x[0])
-            else:
-                if wb_dict2[water][1][0] > abs(omega - wb_dict[wb_tuple].w_angle):
-                    wb_dict2[water] = [wb_dict2[water][0], (wb_dict[wb_tuple].w_angle, wb_dict[wb_tuple])]
+        # A donor atom already forming a hydrogen bond does not form a water bridge
+        for position, wbridge in enumerate(wbridges):
+            if wbridge.d_orig_idx not in donor_atoms_hbonds:
+                candidates.setdefault(wbridge.water_orig_idx, []).append((position, wbridge))
 
-        filtered_wb = []
-        for fwbridges in wb_dict2.values():
-            [filtered_wb.append(fwb[1]) for fwb in fwbridges]
-        return filtered_wb
+        # Just two hydrogen bonds per water molecule, each acceptor only once, and the atom on
+        # the binding site side only once as long as the water has another partner left. The
+        # constellations with the angle at the water closest to omega are taken first. Without
+        # the second rule, a water bridging two residues reports the one with the better angles
+        # twice and the other one is lost.
+        selected = []
+        for water_candidates in candidates.values():
+            water_candidates = sorted(water_candidates, key=lambda x: abs(omega - x[1].w_angle))
+            used_acceptors, used_partners, chosen = set(), set(), []
+            for skip_used_partner in (True, False):
+                for position, wbridge in water_candidates:
+                    if len(chosen) == 2:
+                        break
+                    partner = wbridge.d_orig_idx if wbridge.protisdon else wbridge.a_orig_idx
+                    if wbridge.a_orig_idx in used_acceptors:
+                        continue
+                    if partner in used_partners and skip_used_partner:
+                        continue
+                    used_acceptors.add(wbridge.a_orig_idx)
+                    used_partners.add(partner)
+                    chosen.append((position, wbridge))
+            selected += chosen
+
+        return [wbridge for position, wbridge in sorted(selected, key=itemgetter(0))]
 
 
 class BindingSite(Mol):
