@@ -64,6 +64,19 @@ def whichchain(atom: Atom | OBAtom) -> str | None:
     return atom.GetResidue().GetChain() if atom.GetResidue() is not None else None
 
 
+_BACKBONE_ATOM_NAMES = frozenset(("N", "CA", "C", "O", "OXT"))
+
+
+def is_sidechain_atom(residue: OBResidue, atom: OBAtom, direct_cif: bool = False) -> bool:
+    """Sidechain flag of a residue atom. Open Babel's flag marks every atom of
+    an mmCIF residue as sidechain, so direct mmCIF input uses atom names."""
+    if not direct_cif:
+        return residue.GetAtomProperty(atom, 8)
+    if not residue.GetResidueProperty(0):
+        return False
+    return residue.GetAtomID(atom).strip().upper() not in _BACKBONE_ATOM_NAMES
+
+
 def residue_belongs_to_receptor(res: OBResidue, regions: RegionPair | None = None) -> bool:
     """tests whether the residue is defined as receptor and is not part of a peptide or residue ligand."""
     if regions:
