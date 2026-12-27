@@ -45,6 +45,33 @@ from plip.structure.records import (
 logger = logger.get_logger()
 
 
+def _refine_binding_site(
+    bs_atoms: list[pybel.Atom],
+    ligand_atoms: list[pybel.Atom],
+    cutoff: float,
+) -> tuple[list[pybel.Atom], dict[str, tuple[float, str]]]:
+    """Select the atoms within the cutoff of the ligand and get the minimum distance of each residue.
+
+    The minimum distances map residue number and chain to (distance, residue type) and
+    include residues beyond the cutoff.
+    """
+    lig_x, lig_y, lig_z = np.array([l.coords for l in ligand_atoms]).T
+    bs_atoms_refined = []
+    min_dist = {}
+
+    for r in bs_atoms:
+        bs_res_id = ''.join([str(whichresnumber(r)), whichchain(r)])
+        x, y, z = r.coords
+        # Distance to the closest ligand atom
+        distance = np.sqrt((x - lig_x) ** 2 + (y - lig_y) ** 2 + (z - lig_z) ** 2).min()
+        if bs_res_id not in min_dist or min_dist[bs_res_id][0] > distance:
+            min_dist[bs_res_id] = (distance, whichrestype(r))
+        if distance <= cutoff:
+            bs_atoms_refined.append(r)
+
+    return bs_atoms_refined, min_dist
+
+
 class PDBParser:
     def __init__(self, pdbpath: str, as_string: bool) -> None:
         self.as_string = as_string
@@ -203,7 +230,9 @@ class PDBParser:
                 return None, lastnum
             # Sometimes, converted PDB structures contain PDBQT atom types. Fix that.
             for pdbqttype in pdbqt_conversion:
-                if pdbline.strip().endswith(pdbqttype):
+                # An ion whose residue name equals the type (NA, OS) is a
+                # real element, not a PDBQT atom type (NA -> N, OS -> O).
+                if pdbline.strip().endswith(pdbqttype) and pdbline[17:20].strip() != pdbqttype:
                     pdbline = pdbline.strip()[:-2] + ' ' + pdbqt_conversion[pdbqttype] + '\n'
                     self.num_fixed_lines += 1
         if pdbline.startswith('HETATM'):
@@ -240,7 +269,9 @@ class PDBParser:
                 return None, lastnum
             # Sometimes, converted PDB structures contain PDBQT atom types. Fix that.
             for pdbqttype in pdbqt_conversion:
-                if pdbline.strip().endswith(pdbqttype):
+                # An ion whose residue name equals the type (NA, OS) is a
+                # real element, not a PDBQT atom type (NA -> N, OS -> O).
+                if pdbline.strip().endswith(pdbqttype) and pdbline[17:20].strip() != pdbqttype:
                     pdbline = pdbline.strip()[:-2] + ' ' + pdbqt_conversion[pdbqttype] + ' '
                     self.num_fixed_lines += 1
         self.num_fixed_lines += 1 if fixed else 0
@@ -1892,21 +1923,8 @@ class PDBComplex:
         if ligand.type == 'INTRA':
             # Interactions within the chain
             bs_atoms = [a for a in bs_atoms if a.OBAtom.GetResidue().GetChain() == lig_obj.chain]
-        bs_atoms_refined = []
-
-        # Create hash with BSRES -> (MINDIST_TO_LIG, AA_TYPE)
-        # and refine binding site atom selection with exact threshold
-        min_dist = {}
-        lig_x, lig_y, lig_z = np.array([l.coords for l in ligand.mol.atoms]).T
-        for r in bs_atoms:
-            bs_res_id = ''.join([str(whichresnumber(r)), whichchain(r)])
-            x, y, z = r.coords
-            # Distance to the closest ligand atom
-            distance = np.sqrt((x - lig_x) ** 2 + (y - lig_y) ** 2 + (z - lig_z) ** 2).min()
-            if bs_res_id not in min_dist or min_dist[bs_res_id][0] > distance:
-                min_dist[bs_res_id] = (distance, whichrestype(r))
-            if distance <= config.BS_DIST:
-                bs_atoms_refined.append(r)
+        # Refine binding site atom selection with exact threshold
+        bs_atoms_refined, min_dist = _refine_binding_site(bs_atoms, ligand.mol.atoms, config.BS_DIST)
         num_bs_atoms = len(bs_atoms_refined)
         logger.info(f'binding site atoms in vicinity ({config.BS_DIST} A max. dist: {num_bs_atoms})')
 
