@@ -2,6 +2,10 @@ Changelog
 ---------
 
 # 3.1.0b2
+* Direct mmCIF: --dnareceptor is supported. Nucleotides are recognised by
+  residue name and join the receptor; the backbone phosphate is
+  identified by element. Base aromaticity and pi-stacking come from
+  geometry-perceived bond orders and can differ from the PDB route.
 * Direct mmCIF: -f accepts .cif.gz/.mmcif.gz, -f - accepts mmCIF text on
   stdin, and -i ID --fetch-cif downloads the mmCIF file (enables
   --cif-normalize and --cif-author-ids).
