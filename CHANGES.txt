@@ -8,13 +8,14 @@ Changelog
   550) and hydrophobic contacts by about 4% (230 vs 240), because
   individual donor/acceptor and contact choices differ.
 * Direct mmCIF: the sidechain flag of hydrogen and halogen bonds was always
-  true, it now follows atom names.
+  true, it now follows atom names. This also fixes --intra, which
+  reported no hydrogen bonds
 * Direct mmCIF: --regions is supported together with --cif-normalize
   --cif-author-ids (author chain IDs and residue numbers). A region chain
   that matches no polymer residue is refused; individual missing numbers
   are logged as a warning.
 * Direct mmCIF with --cif-author-ids: chain letters are the author chain IDs, so
-  --chains and --peptides take author letters. 
+  --chains and --peptides take author letters.
 * Add experimental direct mmCIF input via Open Babel for small-molecule
   and peptide-chain interaction analysis (`-f file.cif`).
 * Add mmCIF-aware text/XML reports and PyMOL visualization with atom

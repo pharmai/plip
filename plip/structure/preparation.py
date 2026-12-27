@@ -1697,6 +1697,25 @@ def _validate_mmcif_chains(obmol, chains):
         )
 
 
+def _validate_mmcif_intra(obmol, chain):
+    """--intra needs a polymer chain with extractable heavy atoms (the same
+    residues getpeptides() would collect)."""
+    if not isinstance(chain, str) or not chain or chain != chain.strip():
+        raise ValueError("Direct mmCIF --intra requires one chain ID")
+    available = {
+        res.GetChain()
+        for res in pybel.ob.OBResidueIter(obmol)
+        if not res.GetResidueProperty(9)
+        and not LigandFinder.is_het_residue(res)
+        and any(a.GetAtomicNum() != 1
+                for a in pybel.ob.OBResidueAtomIter(res))
+    }
+    if chain not in available:
+        raise ValueError(
+            f"Direct mmCIF --intra chain {chain!r} has no polymer residues "
+            f"(chains with polymer residues: {sorted(available)})")
+
+
 def _validate_mmcif_regions(obmol, regions):
     """Check --regions against the analysed (author-numbered) structure.
 
@@ -1966,14 +1985,13 @@ class PDBComplex:
             )
 
         if (
-            config.INTRA is not None
-            or config.ALTLOC
+            config.ALTLOC
             or config.DNARECEPTOR
             or config.KEEPMOD
         ):
             raise ValueError(
                 "Direct mmCIF loading currently supports only default "
-                "small-molecule, peptide-chain, chain-pair and region modes"
+                "small-molecule, peptide-chain, intra-chain, chain-pair and region modes"
             )
 
         cifpath = os.fsdecode(cifpath)
@@ -2040,7 +2058,8 @@ class PDBComplex:
         from plip.structure.cif_metadata import validate_direct_cif
         requested_chains = [
             chain for group in (config.CHAINS or ()) for chain in group
-        ] + list(config.PEPTIDES or ())
+        ] + list(config.PEPTIDES or ()) + (
+            [config.INTRA] if config.INTRA is not None else [])
         relabel = chain_relabel is not None
         _, cif_issues = validate_direct_cif(
             cifpath, obmol, () if relabel else requested_chains,
@@ -2071,6 +2090,8 @@ class PDBComplex:
             _validate_mmcif_chains(obmol, config.CHAINS)
         if config.REGIONS is not None:
             _validate_mmcif_regions(obmol, config.REGIONS)
+        if config.INTRA is not None:
+            _validate_mmcif_intra(obmol, config.INTRA)
 
         input_atoms = list(pybel.ob.OBMolAtomIter(obmol))
         for atom in input_atoms:
