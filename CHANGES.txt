@@ -2,14 +2,17 @@ Changelog
 ---------
 
 # 3.1.0b2
+* Direct mmCIF: -f accepts .cif.gz/.mmcif.gz, -f - accepts mmCIF text on
+  stdin, and -i ID --fetch-cif downloads the mmCIF file (enables
+  --cif-normalize and --cif-author-ids).
 * Direct mmCIF: --intra is supported (author chain letters with
   --cif-author-ids). A chain without polymer residues is refused. On 6Z19
   the hydrogen-bond count differs from the PDB route by about 1% (546 vs
   550) and hydrophobic contacts by about 4% (230 vs 240), because
   individual donor/acceptor and contact choices differ.
 * Direct mmCIF: the sidechain flag of hydrogen and halogen bonds was always
-  true, it now follows atom names. This also fixes --intra, which
-  reported no hydrogen bonds
+  true; it now follows atom names. This also fixes --intra, which
+  reported no hydrogen bonds.
 * Direct mmCIF: --regions is supported together with --cif-normalize
   --cif-author-ids (author chain IDs and residue numbers). A region chain
   that matches no polymer residue is refused; individual missing numbers
