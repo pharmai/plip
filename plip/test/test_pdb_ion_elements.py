@@ -36,6 +36,11 @@ class TestIonElements(unittest.TestCase):
         self.assertEqual(fixed.split()[-1], "N")
         self.assertGreater(parser.num_fixed_lines, 0)
 
+    def test_pdbqt_atom_type_in_hetatm_is_still_converted(self):
+        line = hetatm("N1", "LIG", "NA")
+        _, fixed = self.fix(line)
+        self.assertTrue(fixed.rstrip().endswith(" N"))
+
 
 if __name__ == "__main__":
     unittest.main()
