@@ -1,6 +1,7 @@
 import unittest
 
 from plip.basic import config
+from plip.basic.supplemental import euclidean3d, whichchain, whichresnumber
 from plip.structure.preparation import PDBComplex, PLInteraction
 
 
@@ -29,3 +30,18 @@ class StructureProcessingTestCase(unittest.TestCase):
         interactions = characterize_complex('./pdb/2ndo.pdb', 'SFQ:A:201')
         all_hbonds = interactions.hbonds_ldon + interactions.hbonds_pdon
         self.assertEqual(len(all_hbonds), 1)
+
+    def test_binding_site_distances(self) -> None:
+        """Compare the binding site with explicitly calculated atom distances."""
+        config.MODEL = 1
+        interactions = characterize_complex('./pdb/1osn.pdb', 'BVP:A:500')
+        expected_min_dist = {}
+        for atom in interactions.bindingsite.all_atoms:
+            distance = min(euclidean3d(atom.coords, lig_atom.coords) for lig_atom in interactions.ligand.all_atoms)
+            self.assertLessEqual(distance, config.BS_DIST)
+            residue = f'{whichresnumber(atom)}{whichchain(atom)}'
+            expected_min_dist[residue] = min(distance, expected_min_dist.get(residue, distance))
+        # Residues beyond the cutoff are listed as well, but have no binding site atoms
+        min_dist = {residue: distance for residue, (distance, _) in interactions.bindingsite.min_dist.items()
+                    if distance <= config.BS_DIST}
+        self.assertEqual(min_dist, expected_min_dist)
