@@ -949,15 +949,16 @@ class PLInteraction:
         self.Mapper = protcomplex.Mapper
         self.output_path = protcomplex.output_path
         self.altconf = protcomplex.altconf
+        direct_cif = protcomplex.filetype == 'mcif'
         # #@todo Refactor code to combine different directionality
 
         self.saltbridge_lneg = saltbridge(self.bindingsite.get_pos_charged(), self.ligand.get_neg_charged(), True)
         self.saltbridge_pneg = saltbridge(self.ligand.get_pos_charged(), self.bindingsite.get_neg_charged(), False)
 
         self.all_hbonds_ldon = hbonds(self.bindingsite.get_hba(),
-                                      self.ligand.get_hbd(), False, 'strong')
+                                      self.ligand.get_hbd(), False, 'strong', direct_cif=direct_cif)
         self.all_hbonds_pdon = hbonds(self.ligand.get_hba(),
-                                      self.bindingsite.get_hbd(), True, 'strong')
+                                      self.bindingsite.get_hbd(), True, 'strong', direct_cif=direct_cif)
 
         self.hbonds_ldon = self.refine_hbonds_ldon(self.all_hbonds_ldon, self.saltbridge_lneg,
                                                    self.saltbridge_pneg)
@@ -975,7 +976,8 @@ class PLInteraction:
         self.all_hydrophobic_contacts = hydrophobic_interactions(self.bindingsite.get_hydrophobic_atoms(),
                                                                  self.ligand.get_hydrophobic_atoms())
         self.hydrophobic_contacts = self.refine_hydrophobic(self.all_hydrophobic_contacts, self.pistacking)
-        self.halogen_bonds = halogen(self.bindingsite.halogenbond_acc, self.ligand.halogenbond_don)
+        self.halogen_bonds = halogen(self.bindingsite.halogenbond_acc, self.ligand.halogenbond_don,
+                                direct_cif=direct_cif)
         self.water_bridges = water_bridges(self.bindingsite.get_hba(), self.ligand.get_hba(),
                                            self.bindingsite.get_hbd(), self.ligand.get_hbd(),
                                            self.ligand.water)

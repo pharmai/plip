@@ -8,6 +8,7 @@ from openbabel.openbabel import OBAtomAtomIter
 from plip.basic import config, logger
 from plip.basic.supplemental import vecangle, vector, euclidean3d, projection
 from plip.basic.supplemental import whichresnumber, whichrestype, whichchain
+from plip.basic.supplemental import is_sidechain_atom
 from plip.structure.records import (
     AromaticRing,
     GeometryFit,
@@ -95,6 +96,7 @@ def hbonds(
     donor_pairs: list[HydrogenBondDonor],
     protisdon: bool,
     typ: str,
+    direct_cif: bool = False,
 ) -> list[HydrogenBond]:
     """Detection of hydrogen bonds between sets of acceptors and donor pairs.
     Definition: All pairs of hydrogen bond acceptor and donors with
@@ -116,7 +118,7 @@ def hbonds(
             continue
         protatom = don.d.OBAtom if protisdon else acc.a.OBAtom
         ligatom = don.d.OBAtom if not protisdon else acc.a.OBAtom
-        is_sidechain_hbond = protatom.GetResidue().GetAtomProperty(protatom, 8)  # Check if sidechain atom
+        is_sidechain_hbond = is_sidechain_atom(protatom.GetResidue(), protatom, direct_cif)  # Check if sidechain atom
         resnr = whichresnumber(don.d) if protisdon else whichresnumber(acc.a)
         resnr_l = whichresnumber(acc.a_orig_atom) if protisdon else whichresnumber(don.d_orig_atom)
         restype = whichrestype(don.d) if protisdon else whichrestype(acc.a)
@@ -127,9 +129,8 @@ def hbonds(
         if config.INTRA is not None and whichresnumber(don.d) == whichresnumber(acc.a):
             continue
         # Next line prevents backbone-backbone H-Bonds
-        if config.INTRA is not None and protatom.GetResidue().GetAtomProperty(protatom,
-                                                                              8) and ligatom.GetResidue().GetAtomProperty(
-                ligatom, 8):
+        if config.INTRA is not None and is_sidechain_hbond and is_sidechain_atom(
+                ligatom.GetResidue(), ligatom, direct_cif):
             continue
         contact = HydrogenBond(
             a=acc.a, a_orig_idx=acc.a_orig_idx, d=don.d, d_orig_idx=don.d_orig_idx, h=don.h,
@@ -262,6 +263,7 @@ def saltbridge(
 def halogen(
     acceptor: list[HalogenBondAcceptor],
     donor: list[HalogenBondDonor],
+    direct_cif: bool = False,
 ) -> list[HalogenBond]:
     """Detect all halogen bonds of the type Y-O...X-C"""
     pairings = []
@@ -272,7 +274,7 @@ def halogen(
         vec1, vec2 = vector(acc.o.coords, acc.y.coords), vector(acc.o.coords, don.x.coords)
         vec3, vec4 = vector(don.x.coords, acc.o.coords), vector(don.x.coords, don.c.coords)
         acc_angle, don_angle = vecangle(vec1, vec2), vecangle(vec3, vec4)
-        is_sidechain_hal = acc.o.OBAtom.GetResidue().GetAtomProperty(acc.o.OBAtom, 8)  # Check if sidechain atom
+        is_sidechain_hal = is_sidechain_atom(acc.o.OBAtom.GetResidue(), acc.o.OBAtom, direct_cif)  # Check if sidechain atom
         if not config.HALOGEN_ACC_ANGLE - config.HALOGEN_ANGLE_DEV < acc_angle \
                < config.HALOGEN_ACC_ANGLE + config.HALOGEN_ANGLE_DEV:
             continue
