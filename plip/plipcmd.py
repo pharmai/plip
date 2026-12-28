@@ -15,6 +15,11 @@ from argparse import ArgumentParser
 from typing import NamedTuple
 import math
 import re
+import gzip
+import shutil
+import tempfile
+import urllib.error
+import urllib.request
 
 from plip.basic import config, logger
 
@@ -80,8 +85,65 @@ def parse_report_filename(parser: ArgumentParser, name_config: str | None) -> st
     return name_config
 
 
+CIF_SUFFIXES = (".cif", ".mmcif")
+
+
+def cif_kind(path: str) -> tuple[bool, bool]:
+    """Return (is mmCIF, is gzipped) from the file name."""
+    low = path.lower()
+    if low.endswith(".gz"):
+        return low[:-3].endswith(CIF_SUFFIXES), True
+    return low.endswith(CIF_SUFFIXES), False
+
+
+def input_stem(path: str) -> str:
+    """File name without extension; .cif.gz counts as one extension."""
+    base = os.path.basename(path)
+    if cif_kind(path) == (True, True):
+        base = base[:-3]
+    return os.path.splitext(base)[0]
+
+
+def looks_like_cif(text: str) -> bool:
+    """True if the first non-blank, non-comment line starts a CIF data block."""
+    for line in text[:10000].splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        return line.lower().startswith("data_")
+    return False
+
+
+def process_cif_string(text: str, outpath: str, batch_idx: int | None = None) -> None:
+    """Analyse mmCIF text (stdin) through a temporary file."""
+    tmpdir = tempfile.mkdtemp(prefix="plip_stdin_")
+    try:
+        cifpath = os.path.join(tmpdir, "from_stdin.cif")
+        with open(cifpath, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        process_pdb(cifpath, outpath, batch_idx=batch_idx)
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 def process_pdb(pdbfile: str, outpath: str, as_string: bool = False, batch_idx: int | None = None) -> None:
     """Analysis of a single PDB file with optional chain filtering."""
+    if not as_string:
+        gz_cif = cif_kind(pdbfile) == (True, True)
+        if gz_cif:
+            tmpdir = tempfile.mkdtemp(prefix="plip_cif_")
+            try:
+                plain = os.path.join(tmpdir, input_stem(pdbfile) + ".cif")
+                try:
+                    with gzip.open(pdbfile, "rb") as src, open(plain, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                except (OSError, EOFError) as exc:
+                    logger.error('cannot decompress %s: %s', pdbfile, exc)
+                    sys.exit(1)
+                process_pdb(plain, outpath, batch_idx=batch_idx)
+            finally:
+                shutil.rmtree(tmpdir, ignore_errors=True)
+            return
     if not as_string:
         pdb_file_name = pdbfile.split('/')[-1]
         startmessage = f'starting analysis of {pdb_file_name}'
@@ -90,10 +152,7 @@ def process_pdb(pdbfile: str, outpath: str, as_string: bool = False, batch_idx: 
     logger.info(startmessage)
     mol = PDBComplex()
     mol.output_path = outpath
-    is_cif = (
-        not as_string
-        and os.path.splitext(pdbfile)[1].lower() in (".cif", ".mmcif")
-    )
+    is_cif = not as_string and cif_kind(pdbfile)[0]
     if is_cif:
         try:
             mol.load_mmcif_openbabel(pdbfile)
@@ -177,6 +236,36 @@ def download_structure(inputpdbid: str) -> tuple[str, str]:
         sys.exit(1)
 
 
+def download_cif(inputpdbid: str) -> tuple[str, str]:
+    """Download the mmCIF file of a PDB ID into the output directory."""
+    if len(inputpdbid) != 4 or extract_pdbid(inputpdbid.lower()) == 'UnknownProtein':
+        logger.error(f'invalid PDB-ID (wrong format): {inputpdbid}')
+        sys.exit(1)
+    pdbid = inputpdbid.lower()
+    url = f'https://files.rcsb.org/download/{pdbid}.cif'
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response:
+            data = response.read()
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            logger.error(f'PDB-ID does not exist: {inputpdbid}')
+        else:
+            logger.error(f'download of {url} failed: HTTP {exc.code}')
+        sys.exit(1)
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        logger.error(f'download of {url} failed: {exc}')
+        sys.exit(1)
+    if not looks_like_cif(data.decode('utf-8', errors='replace')):
+        logger.error(f'{url} did not return an mmCIF file')
+        sys.exit(1)
+    create_folder_if_not_exists(config.BASEPATH)
+    cifpath = tilde_expansion('%s/%s.cif' % (config.BASEPATH.rstrip('/'), pdbid))
+    with open(cifpath, 'wb') as handle:
+        handle.write(data)
+    logger.info(f'file downloaded as {cifpath}')
+    return cifpath, pdbid
+
+
 def remove_duplicates(slist: list[str]) -> list[str]:
     """Checks input lists for duplicates and returns
     a list with unique entries"""
@@ -189,7 +278,8 @@ def remove_duplicates(slist: list[str]) -> list[str]:
     return unique
 
 
-def run_analysis(inputstructs: list[str] | None, inputpdbids: list[str] | None) -> None:
+def run_analysis(inputstructs: list[str] | None, inputpdbids: list[str] | None,
+                 fetch_cif: bool = False) -> None:
     """Main function. Calls functions for processing, report generation and visualization."""
     pdbid, pdbpath = None, None
     batch_idx = None
@@ -209,7 +299,7 @@ def run_analysis(inputstructs: list[str] | None, inputpdbids: list[str] | None) 
             for inputstruct in inputstructs:
                 if inputstruct == "-":
                     continue  # The stdin report name is determined later.
-                name = os.path.splitext(os.path.basename(inputstruct))[0]
+                name = input_stem(inputstruct)
                 report_name = os.path.normcase(name + "_report")
                 if report_name in report_names:
                     logger.error(
@@ -239,12 +329,16 @@ def run_analysis(inputstructs: list[str] | None, inputpdbids: list[str] | None) 
                 if file_size == 0:
                     logger.error('empty PDB file: %s', inputstruct)
                     sys.exit(1)
+            if read_from_stdin and looks_like_cif(inputstruct):
+                process_cif_string(inputstruct, config.OUTPATH, batch_idx=batch_idx)
+                continue
             process_pdb(inputstruct, config.OUTPATH, as_string=read_from_stdin, batch_idx=batch_idx)
     else:  # Try to fetch the current PDB structure(s) directly from the RCBS server
         num_pdbids = len(inputpdbids)
         inputpdbids = remove_duplicates(inputpdbids)
         for idx, inputpdbid in enumerate(inputpdbids):
-            pdbpath, pdbid = download_structure(inputpdbid)
+            pdbpath, pdbid = (download_cif(inputpdbid) if fetch_cif
+                              else download_structure(inputpdbid))
             if num_pdbids > 1:
                 batch_idx = idx
             process_pdb(pdbpath, config.OUTPATH, batch_idx=batch_idx)
@@ -263,8 +357,8 @@ def main() -> None:
     # '-' as file name reads from stdin
     pdbstructure.add_argument(
         "-f", "--file", dest="input", nargs="+",
-        help="Local PDB or experimental mmCIF (.cif/.mmcif); "
-             "'-' reads PDB from stdin"
+        help="Local PDB or experimental mmCIF (.cif/.mmcif, optionally .gz); "
+             "'-' reads PDB or mmCIF from stdin"
     )
     pdbstructure.add_argument("-i", "--input", dest="pdbid", nargs="+")
     outputgroup = parser.add_mutually_exclusive_group(required=False)  # Needs either outpath or stdout
@@ -333,6 +427,10 @@ def main() -> None:
                              "keep distinct numbers and share their polymer chain.")
     parser.add_argument("--model", dest="model", default=1, type=positive_integer,
                         help="Model number to be used for multi-model structures.")
+    parser.add_argument("--fetch-cif", dest="fetch_cif", default=False,
+                        action="store_true",
+                        help="With -i: download the mmCIF file instead of the PDB file. "
+                             "Implies --cif-normalize and --cif-author-ids.")
     # Optional threshold arguments, not shown in help
     thresholds = [Threshold(name='aromatic_planarity', type='angle'),
                   Threshold(name='hydroph_dist_max', type='distance'), Threshold(name='hbond_dist_max', type='distance'),
@@ -403,6 +501,12 @@ def main() -> None:
     config.MODEL = arguments.model
     config.CIF_NORMALIZE = arguments.cif_normalize
     config.CIF_AUTHOR_IDS = arguments.cif_author_ids
+    if arguments.fetch_cif:
+        if arguments.pdbid is None:
+            parser.error("--fetch-cif requires -i/--input.")
+        if not (config.CIF_NORMALIZE and config.CIF_AUTHOR_IDS):
+            config.CIF_NORMALIZE = config.CIF_AUTHOR_IDS = True
+            logger.info("--fetch-cif: enabling --cif-normalize and --cif-author-ids")
     if config.CIF_AUTHOR_IDS and not config.CIF_NORMALIZE:
         parser.error("--cif-author-ids requires --cif-normalize.")
 
@@ -552,7 +656,7 @@ def main() -> None:
     if not config.WATER_BRIDGE_OMEGA_MIN < config.WATER_BRIDGE_OMEGA_MAX:
         parser.error("The water bridge omega minimum angle has to be smaller than the water bridge omega maximum angle")
     expanded_paths = tilde_expansion(arguments.input) if arguments.input is not None else None
-    run_analysis(expanded_paths, arguments.pdbid)  # Start main script
+    run_analysis(expanded_paths, arguments.pdbid, fetch_cif=arguments.fetch_cif)  # Start main script
 
 
 if __name__ == '__main__':
