@@ -164,7 +164,7 @@ def pistacking(rings_bs: list[AromaticRing], rings_lig: list[AromaticRing]) -> l
         passed = False
         if not config.MIN_DIST < d < config.PISTACK_DIST_MAX:
             continue
-        if 0 < a < config.PISTACK_ANG_DEV and offset < config.PISTACK_OFFSET_MAX:
+        if 0 <= a < config.PISTACK_ANG_DEV and offset < config.PISTACK_OFFSET_MAX:
             ptype = 'P'
             passed = True
         if 90 - config.PISTACK_ANG_DEV < a < 90 + config.PISTACK_ANG_DEV and offset < config.PISTACK_OFFSET_MAX:

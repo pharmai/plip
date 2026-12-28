@@ -136,6 +136,10 @@ class GeometryTest(unittest.TestCase):
         self.assertAlmostEqual(vecangle([-1, -1], [1, 1], deg=False), numpy.pi)
         # Correct if both vectors are equal?
         self.assertEqual(vecangle([3, 3], [3, 3]), 0.0)
+        # Correct if rounding puts the cosine of parallel vectors outside [-1, 1]?
+        for v in ([0.1 * x, 0.1 * y, 0.1 * z] for x in range(1, 6) for y in range(6) for z in range(6)):
+            self.assertAlmostEqual(vecangle(v, [3 * c for c in v]), 0.0, places=4)
+            self.assertAlmostEqual(vecangle(v, [-3 * c for c in v]), 180.0, places=4)
 
     def test_centroid(self) -> None:
         """Tests for mathematics.centroid"""
