@@ -37,6 +37,7 @@ dependencies = [
     "numpy>=1.13.3",
     "lxml>=4.2.1",
     "openbabel>=3.2.0",
+    "gemmi>=0.6.5",
 ]
 
 [project.urls]

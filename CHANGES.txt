@@ -1,5 +1,59 @@
 Changelog
 ---------
+
+# 3.1.0b2
+* Add experimental direct mmCIF input via Open Babel for small-molecule
+  and peptide-chain interaction analysis (`-f file.cif`).
+* Add mmCIF-aware text/XML reports and PyMOL visualization with atom
+  mapping checks.
+* New `--cif-normalize`: analyse a normalized copy of the mmCIF, written
+  to the output directory as `<name>_normalized.cif`. Every change is
+  logged and listed in the report's `<normalization>` element: upper-case
+  element symbols fixed (ZN -> Zn), one alternate conformer kept per
+  residue (highest summed occupancy, a conformer named by a covalent link
+  is preferred), input hydrogens removed as on the PDB route.
+* New `--cif-author-ids` (requires `--cif-normalize`): write author chain
+  and residue numbers into the copy so waters and ligands keep distinct
+  numbers. Residues with insertion codes are renumbered above the chain
+  maximum; the author -> analysed map is logged and added to the
+  normalization element.
+* `--nohydro` together with `--cif-normalize` is refused.
+* Direct mmCIF: `_struct_conn` covalent and metal-coordination rows are
+  used like PDB LINK records, so linked ligands (e.g. ADP + Mg, glycans,
+  ligand + metal) form composite ligands. Links to symmetry mates are
+  ignored.
+* Direct mmCIF: modified residues from `_pdbx_struct_mod_residue` are
+  excluded as ligands, like MODRES records.
+* Direct mmCIF visualization (`-y`, `-p`): fix a KeyError caused by atoms
+  that PyMOL's CIF reader creates without coordinates. Tested with
+  PyMOL 3.1.0 only.
+* The `covlinkages` element of direct-CIF XML reports now has
+  status="from_struct_conn_not_independently_validated" (was
+  "not_independently_validated"). Update scripts that match this value.
+* mmCIF reports state their input limitations (`input_limitations`
+  element, TXT header, log).
+* mmCIF limitations:
+  - Bond orders are perceived from geometry, because the mmCIF coordinate
+    table has no bond information. For ligands with chemically equivalent
+    atoms (amidinium, guanidinium, carboxylate, sulfate, phosphate) the
+    hydrogen-bond donor/acceptor assignment, and so the reported residues
+    and water bridges, can differ from the PDB route.
+  - One conformer per residue is kept by occupancy, which can differ from
+    the PDB route (altloc A).
+  - HETATM standard residues (e.g. GLN as ligand) are treated as receptor
+    residues, because Open Babel's mcif reader ignores group_PDB.
+  - Chain letters are Open Babel ordinals, not author letters.
+  - Not supported: model selection (multi-model files), more than 26
+    chains, multi-character chain IDs, modified residues beyond excluding
+    them as ligands.
+  - Reports use Open Babel atom and residue identifiers, which may differ
+    from the original CIF identifiers.
+* Fix PDB input: ion residues named NA or OS were rewritten by the PDBQT
+  atom-type conversion to nitrogen/oxygen and lost their metal identity.
+  They are now kept as metals, so PDB reports for entries with Na or Os
+  ions can contain new metal complexes (seen with 6LZH).
+* New dependency: gemmi (used for direct mmCIF input).
+
 # 3.1.0b1
 * Add experimental direct mmCIF input via Open Babel for small-molecule
   and peptide-chain interaction analysis.
