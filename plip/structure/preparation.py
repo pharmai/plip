@@ -104,6 +104,15 @@ def _is_metal_mainchain_atom(residue, atom, direct_cif):
     )
 
 
+def _is_nucleic_phosphate_atom(residue, atom, direct_cif):
+    """Backbone phosphorus of a nucleotide. Open Babel's residue-atom
+    properties are not reliable for mmCIF input, so direct mmCIF uses the
+    element (the caller already checks the residue name)."""
+    if not direct_cif:
+        return residue.GetAtomProperty(atom, 9)
+    return atom.GetAtomicNum() == 15
+
+
 def _refine_binding_site(
     bs_atoms: list[pybel.Atom],
     ligand_atoms: list[pybel.Atom],
@@ -129,7 +138,6 @@ def _refine_binding_site(
             bs_atoms_refined.append(r)
 
     return bs_atoms_refined, min_dist
-
 
 class PDBParser:
     def __init__(self, pdbpath: str, as_string: bool) -> None:
@@ -1356,7 +1364,8 @@ class BindingSite(Mol):
                                                reschain=res.GetChain()))
             if res.GetName() in config.DNA + config.RNA and config.DNARECEPTOR: # nucleic acids have negative charge in sugar phosphate
                 for a in pybel.ob.OBResidueAtomIter(res):
-                    if a.GetType().startswith('P') and res.GetAtomProperty(a, 9) \
+                    if a.GetType().startswith('P') \
+                            and _is_nucleic_phosphate_atom(res, a, self.complex.filetype == 'mcif') \
                             and not self.Mapper.mapid(a.GetIdx(), mtype='protein') in self.altconf:
                         a_contributing.append(pybel.Atom(a))
                         a_contributing_orig_idx.append(self.Mapper.mapid(a.GetIdx(), mtype='protein'))
@@ -2017,7 +2026,6 @@ class PDBComplex:
 
         if (
             config.ALTLOC
-            or config.DNARECEPTOR
             or config.KEEPMOD
         ):
             raise ValueError(
@@ -2224,9 +2232,14 @@ class PDBComplex:
             )
 
         self.atoms = {atom.idx: atom for atom in molecule}
+        # With --dnareceptor, nucleotides are receptor residues (as on the
+        # PDB route); they are recognised by name, because Open Babel gives
+        # short residue names (DA, DC, A, ...) the UNK key.
         self.resis = [
             residue for residue in pybel.ob.OBResidueIter(obmol)
             if residue.GetResidueProperty(0)
+            or (config.DNARECEPTOR
+                and residue.GetName() in config.DNA + config.RNA)
         ]
 
     def analyze(self) ->None:
