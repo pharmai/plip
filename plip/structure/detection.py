@@ -221,7 +221,7 @@ def pication(
                         restype_l=restype_l, resnr_l=resnr_l, reschain_l=reschain_l,
                         protcharged=protcharged)
                     pairings.append(contact)
-                break
+                continue
             resnr = whichresnumber(p.atoms[0]) if protcharged else whichresnumber(ring.atoms[0])
             resnr_l = whichresnumber(ring.orig_atoms[0]) if protcharged else whichresnumber(p.orig_atoms[0])
             restype = whichrestype(p.atoms[0]) if protcharged else whichrestype(ring.atoms[0])

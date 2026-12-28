@@ -113,6 +113,32 @@ def _is_nucleic_phosphate_atom(residue, atom, direct_cif):
     return atom.GetAtomicNum() == 15
 
 
+def _refine_binding_site(
+    bs_atoms: list[pybel.Atom],
+    ligand_atoms: list[pybel.Atom],
+    cutoff: float,
+) -> tuple[list[pybel.Atom], dict[str, tuple[float, str]]]:
+    """Select the atoms within the cutoff of the ligand and get the minimum distance of each residue.
+
+    The minimum distances map residue number and chain to (distance, residue type) and
+    include residues beyond the cutoff.
+    """
+    lig_x, lig_y, lig_z = np.array([lig_atom.coords for lig_atom in ligand_atoms]).T
+    bs_atoms_refined = []
+    min_dist = {}
+
+    for r in bs_atoms:
+        bs_res_id = ''.join([str(whichresnumber(r)), whichchain(r)])
+        x, y, z = r.coords
+        # Distance to the closest ligand atom
+        distance = np.sqrt((x - lig_x) ** 2 + (y - lig_y) ** 2 + (z - lig_z) ** 2).min()
+        if bs_res_id not in min_dist or min_dist[bs_res_id][0] > distance:
+            min_dist[bs_res_id] = (distance, whichrestype(r))
+        if distance <= cutoff:
+            bs_atoms_refined.append(r)
+
+    return bs_atoms_refined, min_dist
+
 class PDBParser:
     def __init__(self, pdbpath: str, as_string: bool) -> None:
         self.as_string = as_string
@@ -898,8 +924,12 @@ class Mol:
                 return True
 
         if group in ['carboxylate', 'guanidine'] and atom.atomicnum == 6:  # It's a carbon atom
-            if n_atoms.count(8) == 2 and n_atoms.count(6) == 1:  # It's a carboxylate group
-                return True if group == 'carboxylate' else False
+            if n_atoms.count(8) == 2 and n_atoms.count(6) == 1:
+                # In esters and (hemi)acetals, at least one of the oxygens is bound to a second carbon
+                o_carbons = [[o_neighbor.GetAtomicNum() for o_neighbor in pybel.ob.OBAtomAtomIter(neighbor)].count(6)
+                             for neighbor in pybel.ob.OBAtomAtomIter(atom.OBAtom) if neighbor.GetAtomicNum() == 8]
+                if max(o_carbons) == 1:  # It's a carboxylate group
+                    return True if group == 'carboxylate' else False
             elif n_atoms.count(7) == 3 and len(n_atoms) == 3:  # It's a guanidine group
                 nitro_partners = []
                 for nitro in pybel.ob.OBAtomAtomIter(atom.OBAtom):
@@ -1219,38 +1249,38 @@ class PLInteraction:
         """A donor atom already forming a hydrogen bond is not allowed to form a water bridge. Each water molecule
         can only be donor for two water bridges, selecting the constellation with the omega angle closest to 110 deg."""
         donor_atoms_hbonds = [hb.d_orig_idx for hb in hbonds_ldon + hbonds_pdon]
-        wb_dict = {}
-        wb_dict2 = {}
+        candidates = {}
         omega = 110.0
 
-        # Just one hydrogen bond per donor atom
-        # (TODO: looks wrong, what about donor atoms with multiple H? Does PLIP cover that somehow?
-        # and only one donor per water-acceptor combination
-        # (each water-acceptor combo only kept once after this loop,
-        # the one with angle at water closest to omega)
-        for wbridge in [wb for wb in wbridges if wb.d_orig_idx not in donor_atoms_hbonds]:
-            if (wbridge.water_orig_idx, wbridge.a_orig_idx) not in wb_dict:
-                wb_dict[(wbridge.water_orig_idx, wbridge.a_orig_idx)] = wbridge
-            else:
-                if abs(omega - wb_dict[(wbridge.water_orig_idx, wbridge.a_orig_idx)].w_angle) > abs(omega - wbridge.w_angle):
-                    wb_dict[(wbridge.water_orig_idx, wbridge.a_orig_idx)] = wbridge
-        # Just two hydrogen bonds per water molecule
-        # only the two water-acceptor combos with angle closest to omega are kept
-        for wb_tuple in wb_dict:
-            water, acceptor = wb_tuple
-            if water not in wb_dict2:
-                wb_dict2[water] = [(abs(omega - wb_dict[wb_tuple].w_angle), wb_dict[wb_tuple]), ]
-            elif len(wb_dict2[water]) == 1:
-                wb_dict2[water].append((abs(omega - wb_dict[wb_tuple].w_angle), wb_dict[wb_tuple]))
-                wb_dict2[water] = sorted(wb_dict2[water], key=lambda x: x[0])
-            else:
-                if wb_dict2[water][1][0] > abs(omega - wb_dict[wb_tuple].w_angle):
-                    wb_dict2[water] = [wb_dict2[water][0], (wb_dict[wb_tuple].w_angle, wb_dict[wb_tuple])]
+        # A donor atom already forming a hydrogen bond does not form a water bridge
+        for position, wbridge in enumerate(wbridges):
+            if wbridge.d_orig_idx not in donor_atoms_hbonds:
+                candidates.setdefault(wbridge.water_orig_idx, []).append((position, wbridge))
 
-        filtered_wb = []
-        for fwbridges in wb_dict2.values():
-            [filtered_wb.append(fwb[1]) for fwb in fwbridges]
-        return filtered_wb
+        # Just two hydrogen bonds per water molecule, each acceptor only once, and the atom on
+        # the binding site side only once as long as the water has another partner left. The
+        # constellations with the angle at the water closest to omega are taken first. Without
+        # the second rule, a water bridging two residues reports the one with the better angles
+        # twice and the other one is lost.
+        selected = []
+        for water_candidates in candidates.values():
+            water_candidates = sorted(water_candidates, key=lambda x: abs(omega - x[1].w_angle))
+            used_acceptors, used_partners, chosen = set(), set(), []
+            for skip_used_partner in (True, False):
+                for position, wbridge in water_candidates:
+                    if len(chosen) == 2:
+                        break
+                    partner = wbridge.d_orig_idx if wbridge.protisdon else wbridge.a_orig_idx
+                    if wbridge.a_orig_idx in used_acceptors:
+                        continue
+                    if partner in used_partners and skip_used_partner:
+                        continue
+                    used_acceptors.add(wbridge.a_orig_idx)
+                    used_partners.add(partner)
+                    chosen.append((position, wbridge))
+            selected += chosen
+
+        return [wbridge for position, wbridge in sorted(selected, key=itemgetter(0))]
 
 
 class BindingSite(Mol):
@@ -2256,21 +2286,8 @@ class PDBComplex:
         if ligand.type == 'INTRA':
             # Interactions within the chain
             bs_atoms = [a for a in bs_atoms if a.OBAtom.GetResidue().GetChain() == lig_obj.chain]
-        bs_atoms_refined = []
-
-        # Create hash with BSRES -> (MINDIST_TO_LIG, AA_TYPE)
-        # and refine binding site atom selection with exact threshold
-        min_dist = {}
-        for r in bs_atoms:
-            bs_res_id = ''.join([str(whichresnumber(r)), whichchain(r)])
-            for l in ligand.mol.atoms:
-                distance = euclidean3d(r.coords, l.coords)
-                if bs_res_id not in min_dist:
-                    min_dist[bs_res_id] = (distance, whichrestype(r))
-                elif min_dist[bs_res_id][0] > distance:
-                    min_dist[bs_res_id] = (distance, whichrestype(r))
-                if distance <= config.BS_DIST and r not in bs_atoms_refined:
-                    bs_atoms_refined.append(r)
+        # Refine binding site atom selection with exact threshold
+        bs_atoms_refined, min_dist = _refine_binding_site(bs_atoms, ligand.mol.atoms, config.BS_DIST)
         num_bs_atoms = len(bs_atoms_refined)
         logger.info(f'binding site atoms in vicinity ({config.BS_DIST} A max. dist: {num_bs_atoms})')
 

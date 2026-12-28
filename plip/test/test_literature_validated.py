@@ -700,8 +700,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         # #@todo Publication mentions additional possible hydrogen bond with Asp28B
         # Hydrogen bonds with Asp-A25 are reported as a salt bridge as both partners have (potential) charges
 
-    @unittest.skip("Known water-bridge discrepancy; requires review")
-    def test_1hvi(self):
+    def test_1hvi(self) -> None:
         """HIV-1 protease in complex with Diol inhibitor (1hvi)
         Reference: Influence of Stereochemistry on Activity and Binding Modes for C2 Symmetry-Based
          Diol Inhibitors of HIV-1 Protease (1994)
@@ -715,10 +714,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         s = tmpmol.interaction_sets[bsid]
         # Water bridges
         waterbridges = {str(wb.resnr)+wb.reschain for wb in s.water_bridges}
-        # #@todo Water bridge with 50B not detected
-        # Philipp: Water bridge with 50A not detected -> Angle prio leads to two wbridges with 50B
-        # self.assertTrue({'50B'}.issubset(waterbridges))
-        self.assertTrue({'50A'}.issubset(waterbridges))  # Bridging Ile-B50 and Ile-A50 with ligand
+        self.assertTrue({'50A', '50B'}.issubset(waterbridges))  # Bridging Ile-B50 and Ile-A50 with ligand
         # pi-cation Interactions
         picat = {pication.resnr for pication in s.pication_laro}
         self.assertEqual({8}, picat)  # Described as weakly polar contact/stacking in paper
