@@ -88,9 +88,9 @@ class StructureReport:
                     'Normalized copy with author identifiers written into '
                     'label_asym_id and label_seq_id. Residue numbers and '
                     'hetero residues follow auth_seq_id. Chain letters are '
-                    'still Open Babel first-appearance ordinals of the '
-                    'author chain IDs; see the normalization element for '
-                    'the author chain to letter map.'
+                    'the author chain IDs (single-character chains '
+                    'only); the normalization element lists the author '
+                    'chain to original Open Babel letter map.'
                 )
             normalization = et.SubElement(report, 'normalization')
             normalization.text = str(
@@ -145,11 +145,18 @@ class StructureReport:
         if config.DNARECEPTOR:
             textlines.append('DNA/RNA in structure was chosen to be part of the receptor.')
         if direct_cif:
-            textlines.append(
-                'Experimental direct mmCIF input: atom indices and '
-                'chain/residue identifiers are from Open Babel, not '
-                'necessarily from the CIF.'
-            )
+            if self.mol.information.get('cif_author_ids'):
+                textlines.append(
+                    'Experimental direct mmCIF input: atom indices are from '
+                    'Open Babel; chain and residue identifiers are the author '
+                    'identifiers of the normalized copy.'
+                )
+            else:
+                textlines.append(
+                    'Experimental direct mmCIF input: atom indices and '
+                    'chain/residue identifiers are from Open Babel, not '
+                    'necessarily from the CIF.'
+                )
             textlines.append(cif_limitations(
                 bool(self.mol.information.get('cif_normalization')),
                 bool(self.mol.information.get('cif_author_ids'))) + '\n')

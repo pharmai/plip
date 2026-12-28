@@ -2,6 +2,8 @@ Changelog
 ---------
 
 # 3.1.0b2
+* Direct mmCIF with --cif-author-ids: chain letters are the author chain IDs, so
+  --chains and --peptides take author letters. 
 * Add experimental direct mmCIF input via Open Babel for small-molecule
   and peptide-chain interaction analysis (`-f file.cif`).
 * Add mmCIF-aware text/XML reports and PyMOL visualization with atom
