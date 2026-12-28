@@ -5,9 +5,16 @@ test_xml_parser.py - Unit Tests for XML Parser.
 """
 
 
+import io
 import unittest
+from unittest.mock import patch
 
+from lxml import etree
+
+from plip.basic import config
+from plip.exchange.report import StructureReport
 from plip.exchange.xml import PlipXML
+from plip.structure.preparation import PDBComplex
 
 
 class XMLParserTest(unittest.TestCase):
@@ -145,3 +152,23 @@ class XMLParserTest(unittest.TestCase):
 
         # Metal complexes
         self.assertEqual(len(self.bsite.metal_complexes), 0)
+
+
+class DirectMmcifXMLParserTest(unittest.TestCase):
+    """Checks that a report written for direct mmCIF input can be parsed"""
+
+    def test_round_trip(self) -> None:
+        settings = dict(MODEL=1, PEPTIDES=[], INTRA=None, CHAINS=None, REGIONS=None, ALTLOC=False,
+                        DNARECEPTOR=False, KEEPMOD=False, NOHYDRO=False, BREAKCOMPOSITE=False, NOPDBCANMAP=False)
+        with patch.multiple(config, **settings):
+            pdb_complex = PDBComplex()
+            pdb_complex.load_mmcif_openbabel('./cif/4YN3.cif')
+            for ligand in pdb_complex.ligands:
+                pdb_complex.characterize_complex(ligand)
+            report = StructureReport(pdb_complex, outputprefix="test_")
+        px = PlipXML(io.BytesIO(etree.tostring(report.xmlreport)))
+        self.assertEqual(px.pdbid, '4YN3')
+        self.assertEqual(px.filetype, 'MCIF')
+        self.assertTrue(px.bsites)
+        for bsid, bsite in px.bsites.items():
+            self.assertEqual(bsite.uniqueid, '4YN3:' + bsid)

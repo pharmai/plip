@@ -280,6 +280,8 @@ class PlipXML(XMLStorage):
         # Parse general information
         self.version = self.getdata(self.doc, '/report/plipversion/')
         self.pdbid = self.getdata(self.doc, '/report/pdbid', force_string=True)
+        if self.pdbid is None:  # reports for direct mmCIF input have <input_name> instead
+            self.pdbid = self.getdata(self.doc, '/report/input_name', force_string=True)
         self.filetype = self.getdata(self.doc, '/report/filetype')
         self.fixed = self.getdata(self.doc, '/report/pdbfixes/')
         self.filename = self.getdata(self.doc, '/report/filename')
