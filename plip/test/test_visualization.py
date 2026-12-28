@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -29,3 +31,14 @@ class VisualizationTest(unittest.TestCase):
                                 not len(pdb_complex.interaction_sets[site].interacting_res) == 0]
         visualize_in_pymol(visualizer_complexes[0])
         self.assertEqual(1, len(os.listdir(self.tmp_dir)))
+
+    def test_standard_input_is_left_to_the_caller(self) -> None:
+        """PyMOL must not read the standard input, e.g. the file list of a shell loop that calls PLIP."""
+        with tempfile.TemporaryFile(buffering=0) as stdin:
+            stdin.write(b'next.pdb\n')
+            stdin.seek(0)
+            exitcode = subprocess.call([sys.executable, '../plipcmd.py', '-f', './pdb/1vsn.pdb', '--pymol',
+                                        '-o', self.tmp_dir], stdin=stdin)
+            self.assertEqual(exitcode, 0)
+            self.assertIn('1VSN_NFT_A_283.pse', os.listdir(self.tmp_dir))
+            self.assertEqual(stdin.read(), b'next.pdb\n')
