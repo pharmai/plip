@@ -1,4 +1,5 @@
 import os
+import pickle
 import subprocess
 import sys
 import tempfile
@@ -8,6 +9,8 @@ from plip.basic import config
 from plip.basic.remote import VisualizerData
 from plip.structure.preparation import PDBComplex
 from plip.visualization.visualize import visualize_in_pymol
+
+PDB_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pdb', '1vsn.pdb')
 
 
 class VisualizationTest(unittest.TestCase):
@@ -37,8 +40,24 @@ class VisualizationTest(unittest.TestCase):
         with tempfile.TemporaryFile(buffering=0) as stdin:
             stdin.write(b'next.pdb\n')
             stdin.seek(0)
-            exitcode = subprocess.call([sys.executable, '../plipcmd.py', '-f', './pdb/1vsn.pdb', '--pymol',
-                                        '-o', self.tmp_dir], stdin=stdin)
-            self.assertEqual(exitcode, 0)
-            self.assertIn('1VSN_NFT_A_283.pse', os.listdir(self.tmp_dir))
+            result = subprocess.run([sys.executable, '-m', 'plip.plipcmd', '-f', PDB_FILE, '--pymol',
+                                     '-o', self.tmp_dir],
+                                    stdin=stdin, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             self.assertEqual(stdin.read(), b'next.pdb\n')
+        # Once PyMOL runs, the exit code is 0 even after a traceback
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('Error', result.stderr)
+        # A session is a pickled dictionary
+        with open(os.path.join(self.tmp_dir, '1VSN_NFT_A_283.pse'), 'rb') as session:
+            names = [entry[0] for entry in pickle.load(session)['names'] if entry]
+        self.assertIn('Ligand_NFT', names)
+
+    def test_pymol_is_not_told_to_read_standard_input(self) -> None:
+        """PLIP can end before PyMOL gets to read anything, so check the PyMOL option as well."""
+        # In a new process, because PyMOL keeps the options of its first start
+        code = ('import sys, pymol; from plip.plipcmd import main; main(); '
+                'print("read_stdin:", pymol.invocation.options.read_stdin, file=sys.stderr)')
+        result = subprocess.run([sys.executable, '-c', code, '-f', PDB_FILE, '--pymol', '-o', self.tmp_dir],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                text=True)
+        self.assertIn('read_stdin: 0', result.stderr)
