@@ -61,3 +61,13 @@ class VisualizationTest(unittest.TestCase):
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                 text=True)
         self.assertIn('read_stdin: 0', result.stderr)
+
+    def test_default_options_do_not_read_standard_input(self) -> None:
+        """Other callers of start_pymol may rely on its default options."""
+        # Set what -c would set, so that PyMOL needs no display
+        code = ('import sys, pymol; options = pymol.invocation.options; options.no_gui = 1; options.external_gui = 0; '
+                'from plip.basic.supplemental import start_pymol; start_pymol(run=True); '
+                'print("read_stdin:", options.read_stdin, file=sys.stderr)')
+        result = subprocess.run([sys.executable, '-c', code], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, text=True)
+        self.assertIn('read_stdin: 0', result.stderr)
