@@ -6,6 +6,7 @@ test_xml_parser.py - Unit Tests for XML Parser.
 
 
 import io
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -158,10 +159,15 @@ class DirectMmcifXMLParserTest(unittest.TestCase):
     """Checks that a report written for direct mmCIF input can be parsed"""
 
     def test_round_trip(self) -> None:
+        # 4YN3 has altlocs and N-glycans. Direct mmCIF only accepts altlocs
+        # for a normalized copy, and glycan residues only get distinct Open
+        # Babel residues when author identifiers are used.
         settings = dict(MODEL=1, PEPTIDES=[], INTRA=None, CHAINS=None, REGIONS=None, ALTLOC=False,
-                        DNARECEPTOR=False, KEEPMOD=False, NOHYDRO=False, BREAKCOMPOSITE=False, NOPDBCANMAP=False)
-        with patch.multiple(config, **settings):
+                        DNARECEPTOR=False, KEEPMOD=False, NOHYDRO=False, BREAKCOMPOSITE=False, NOPDBCANMAP=False,
+                        CIF_NORMALIZE=True, CIF_AUTHOR_IDS=True)
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(config, **settings):
             pdb_complex = PDBComplex()
+            pdb_complex.output_path = tmp  # the normalized copy is written here
             pdb_complex.load_mmcif_openbabel('./cif/4YN3.cif')
             for ligand in pdb_complex.ligands:
                 pdb_complex.characterize_complex(ligand)
