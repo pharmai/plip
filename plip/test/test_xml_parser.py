@@ -172,9 +172,20 @@ class DirectMmcifXMLParserTest(unittest.TestCase):
             for ligand in pdb_complex.ligands:
                 pdb_complex.characterize_complex(ligand)
             report = StructureReport(pdb_complex, outputprefix="test_")
-        px = PlipXML(io.BytesIO(etree.tostring(report.xmlreport)))
+        xml = etree.tostring(report.xmlreport)
+        px = PlipXML(io.BytesIO(xml))
         self.assertEqual(px.pdbid, '4YN3')
         self.assertEqual(px.filetype, 'MCIF')
         self.assertTrue(px.bsites)
         for bsid, bsite in px.bsites.items():
             self.assertEqual(bsite.uniqueid, '4YN3:' + bsid)
+            self.assertIsNone(bsite.mappings['smiles_to_pdb'])
+        mapped = [bs.mappings for bs in px.bsites.values() if bs.mappings['smiles_to_openbabel']]
+        self.assertTrue(mapped)
+        for mappings in mapped:
+            self.assertEqual(mappings['openbabel_to_smiles'],
+                             {v: k for k, v in mappings['smiles_to_openbabel'].items()})
+        # a lower-case file name gives the same upper-case id as <pdbid>
+        lower = xml.replace(b'<input_name>4YN3</input_name>', b'<input_name>4yn3</input_name>')
+        self.assertNotEqual(lower, xml)
+        self.assertEqual(PlipXML(io.BytesIO(lower)).pdbid, '4YN3')
