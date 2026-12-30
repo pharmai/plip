@@ -1,6 +1,5 @@
 Changelog
 ---------
-
 # 3.1.0b2
 * Fix the XML report parser (PlipXML) for reports of direct mmCIF input:
   they contain <input_name> instead of <pdbid>, which made every report
@@ -80,6 +79,15 @@ Changelog
   They are now kept as metals, so PDB reports for entries with Na or Os
   ions can contain new metal complexes (seen with 6LZH).
 * New dependency: gemmi (used for direct mmCIF input).
+* Fix PyMOL reading commands from the standard input of PLIP with 
+  --pymol/--pics (-p dropped), which ended shell loops after the first
+  structure (#174), thanks to @BylerTeard
+* Vectorize the distance calculation for the binding site selection, thanks to @Sahil-Athalye (#219)
+* Extract the binding site refinement into a helper, thanks to @Sahil-Athalye (#224)
+* Do not detect esters and (hemi)acetals as carboxylates, thanks to @Supposeduck30 (#222)
+* Detect pi-cation interactions with more than one tertiary amine, thanks to @Egbertjing (#225)
+* Keep the second partner of a water that bridges two residues, thanks to @Claniel (#223)
+* fix_pdbline: do not convert ion NA/OS to PDBQT atom types, by @mestia (#220)
 
 # 3.1.0b1
 * Add experimental direct mmCIF input via Open Babel for small-molecule

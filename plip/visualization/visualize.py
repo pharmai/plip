@@ -230,7 +230,8 @@ def visualize_in_pymol(plcomplex) -> None:
     # Basic visualizations #
     ########################
 
-    start_pymol(run=True, options='-pcq', quiet=not config.VERBOSE and not config.SILENT)
+    # Do not add -p, PyMOL would read and run commands from the standard input of PLIP
+    start_pymol(run=True, options='-cq', quiet=not config.VERBOSE and not config.SILENT)
 
     if plcomplex.is_direct_cif:
         # Each generated CIF session must start without objects from a

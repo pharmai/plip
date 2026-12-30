@@ -264,9 +264,11 @@ def initialize_pymol(options: str) -> None:
     pymol.cmd.reinitialize()
 
 
-def start_pymol(quiet: bool = False, options: str = '-p', run: bool = False) -> None:
+def start_pymol(quiet: bool = False, options: str = '-K', run: bool = False) -> None:
     """Starts up PyMOL and sets general options. Quiet mode suppresses all PyMOL output.
     Command line options can be passed as the second argument."""
+    # The default is the option that initialize_pymol always adds. PyMOL would take an empty string as a file name,
+    # and with -p it would read and run commands from the standard input of the caller.
     import pymol
     pymol.pymol_argv = ['pymol', '%s' % options] + sys.argv[1:]
     if run:
