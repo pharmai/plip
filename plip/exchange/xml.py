@@ -247,15 +247,16 @@ class BSite(XMLStorage):
 
     def get_atom_mapping(self) -> None:
         """Parses the ligand atom mapping."""
-        # Atom mappings
-        smiles_to_pdb_mapping = self.bindingsite.xpath('mappings/smiles_to_pdb/text()')
-        if not smiles_to_pdb_mapping:
-            self.mappings = {'smiles_to_pdb': None, 'pdb_to_smiles': None}
-        else:
-            smiles_to_pdb_mapping = {int(y[0]): int(y[1]) for y in [x.split(':')
-                                                                    for x in smiles_to_pdb_mapping[0].split(',')]}
-            self.mappings = {'smiles_to_pdb': smiles_to_pdb_mapping}
-            self.mappings['pdb_to_smiles'] = {v: k for k, v in self.mappings['smiles_to_pdb'].items()}
+        # Atom mappings; reports for direct mmCIF input map to Open Babel indices instead of PDB serials
+        self.mappings = {}
+        for target in ('pdb', 'openbabel'):
+            mapping = self.bindingsite.xpath(f'mappings/smiles_to_{target}/text()')
+            if not mapping:
+                self.mappings[f'smiles_to_{target}'] = self.mappings[f'{target}_to_smiles'] = None
+            else:
+                mapping = {int(y[0]): int(y[1]) for y in [x.split(':') for x in mapping[0].split(',')]}
+                self.mappings[f'smiles_to_{target}'] = mapping
+                self.mappings[f'{target}_to_smiles'] = {v: k for k, v in mapping.items()}
 
     def get_counts(self) -> dict[str, int]:
         """counts the interaction types and backbone hydrogen bonding in a binding site"""
@@ -280,6 +281,10 @@ class PlipXML(XMLStorage):
         # Parse general information
         self.version = self.getdata(self.doc, '/report/plipversion/')
         self.pdbid = self.getdata(self.doc, '/report/pdbid', force_string=True)
+        if self.pdbid is None:  # reports for direct mmCIF input have <input_name> instead
+            self.pdbid = self.getdata(self.doc, '/report/input_name', force_string=True)
+            if self.pdbid is not None:  # upper-cased like <pdbid>
+                self.pdbid = self.pdbid.upper()
         self.filetype = self.getdata(self.doc, '/report/filetype')
         self.fixed = self.getdata(self.doc, '/report/pdbfixes/')
         self.filename = self.getdata(self.doc, '/report/filename')

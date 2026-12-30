@@ -5,9 +5,17 @@ test_xml_parser.py - Unit Tests for XML Parser.
 """
 
 
+import io
+import tempfile
 import unittest
+from unittest.mock import patch
 
+from lxml import etree
+
+from plip.basic import config
+from plip.exchange.report import StructureReport
 from plip.exchange.xml import PlipXML
+from plip.structure.preparation import PDBComplex
 
 
 class XMLParserTest(unittest.TestCase):
@@ -145,3 +153,39 @@ class XMLParserTest(unittest.TestCase):
 
         # Metal complexes
         self.assertEqual(len(self.bsite.metal_complexes), 0)
+
+
+class DirectMmcifXMLParserTest(unittest.TestCase):
+    """Checks that a report written for direct mmCIF input can be parsed"""
+
+    def test_round_trip(self) -> None:
+        # 4YN3 has altlocs and N-glycans. Direct mmCIF only accepts altlocs
+        # for a normalized copy, and glycan residues only get distinct Open
+        # Babel residues when author identifiers are used.
+        settings = dict(MODEL=1, PEPTIDES=[], INTRA=None, CHAINS=None, REGIONS=None, ALTLOC=False,
+                        DNARECEPTOR=False, KEEPMOD=False, NOHYDRO=False, BREAKCOMPOSITE=False, NOPDBCANMAP=False,
+                        CIF_NORMALIZE=True, CIF_AUTHOR_IDS=True)
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(config, **settings):
+            pdb_complex = PDBComplex()
+            pdb_complex.output_path = tmp  # the normalized copy is written here
+            pdb_complex.load_mmcif_openbabel('./cif/4YN3.cif')
+            for ligand in pdb_complex.ligands:
+                pdb_complex.characterize_complex(ligand)
+            report = StructureReport(pdb_complex, outputprefix="test_")
+        xml = etree.tostring(report.xmlreport)
+        px = PlipXML(io.BytesIO(xml))
+        self.assertEqual(px.pdbid, '4YN3')
+        self.assertEqual(px.filetype, 'MCIF')
+        self.assertTrue(px.bsites)
+        for bsid, bsite in px.bsites.items():
+            self.assertEqual(bsite.uniqueid, '4YN3:' + bsid)
+            self.assertIsNone(bsite.mappings['smiles_to_pdb'])
+        mapped = [bs.mappings for bs in px.bsites.values() if bs.mappings['smiles_to_openbabel']]
+        self.assertTrue(mapped)
+        for mappings in mapped:
+            self.assertEqual(mappings['openbabel_to_smiles'],
+                             {v: k for k, v in mappings['smiles_to_openbabel'].items()})
+        # a lower-case file name gives the same upper-case id as <pdbid>
+        lower = xml.replace(b'<input_name>4YN3</input_name>', b'<input_name>4yn3</input_name>')
+        self.assertNotEqual(lower, xml)
+        self.assertEqual(PlipXML(io.BytesIO(lower)).pdbid, '4YN3')
