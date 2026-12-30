@@ -2,6 +2,11 @@ Changelog
 ---------
 
 # 3.1.0b2
+* Fix the XML report parser (PlipXML) for reports of direct mmCIF input:
+  they contain <input_name> instead of <pdbid>, which made every report
+  with a binding site fail with a TypeError. The parser now falls back to
+  the upper-cased <input_name> and also reads the <smiles_to_openbabel>
+  atom mapping, thanks to @dylanpulver
 * Direct mmCIF: --dnareceptor is supported. Nucleotides are recognised by
   residue name and join the receptor; the backbone phosphate is
   identified by element. Base aromaticity and pi-stacking come from
