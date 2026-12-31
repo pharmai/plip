@@ -122,7 +122,8 @@ def vecangle(v1: Coordinate, v2: Coordinate, deg: bool = True) -> float:
         return 0.0
     dm = np.dot(v1, v2)
     cm = np.linalg.norm(v1) * np.linalg.norm(v2)
-    angle = np.arccos(dm / cm)  # Round here to prevent floating point errors
+    # Rounding can move the cosine of (anti)parallel vectors just outside [-1, 1], where arccos returns nan
+    angle = np.arccos(np.clip(dm / cm, -1.0, 1.0))
     return np.degrees([angle, ])[0] if deg else angle
 
 
