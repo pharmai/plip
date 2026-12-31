@@ -1,6 +1,23 @@
 Changelog
 ---------
 # 3.1.0b2
+* Fix mmCIF direct loading: entries with a single _struct_conn row and
+  alternate locations (e.g. 7K4T, a disulfide with altlocs A-C) were
+  refused with LINK_UNRESOLVED. normalize_cif keeps one conformer per
+  residue and clears its alt id, but only rewrote loop-form _struct_conn.
+  A single-row _struct_conn is stored by gemmi as key-value pairs, so the
+  link still named the removed conformer and no atom matched. Link
+  resolution now falls back to atoms without an altloc when the named
+  conformer no longer exists.
+* mmCIF normalization: a single-row _struct_conn is converted to a one-row
+  loop before any edit. The existing link handling (conformers preferred
+  when named by a link, link alt ids cleared, links to dropped conformers
+  removed, link renumbering for insertion-code residues) now also applies
+  to entries with one link. The conversion is reported in the
+  normalization summary ("single-row _struct_conn converted to a loop").
+* Test: a single-row _struct_conn naming altloc A on a residue whose
+  conformer B has the higher occupancy is normalized like a loop (converted,
+  conformer A kept, link alt id cleared, precheck passes).
 * Fix the XML report parser (PlipXML) for reports of direct mmCIF input:
   they contain <input_name> instead of <pdbid>, which made every report
   with a binding site fail with a TypeError. The parser now falls back to
