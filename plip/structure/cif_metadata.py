@@ -534,10 +534,13 @@ class NormalizeReport:
     insertions_renumbered: int = 0
     insertion_map: dict = None       # 'A:52A' -> '301'
     links_renumbered: int = 0
+    struct_conn_looped: bool = False  # single-row _struct_conn made a loop
 
     def summary(self) -> str:
         base = self._base_summary()
         out = base + f"; {self.hydrogens_removed} hydrogen rows removed"
+        if self.struct_conn_looped:
+            out += "; single-row _struct_conn converted to a loop"
         if self.chain_relabel is not None:
             out += (f"; author-ID relabel: {self.rows_relabeled} rows "
                     "changed, author chain -> Open Babel letter "
@@ -566,6 +569,29 @@ class NormalizeReport:
                 "conformers removed)")
 
 
+def _pairs_to_loop(block, category):
+    """Rewrite a key-value (single-row) category as a one-row loop.
+
+    Call BEFORE taking any Loop handle: this changes the block's items.
+    Returns True if the category was converted.
+    """
+    prefix = category.lower()
+    tags, values = [], []
+    for item in block:
+        pair = item.pair
+        if pair is not None and pair[0].lower().startswith(prefix):
+            tags.append(pair[0])
+            values.append(pair[1])
+    if not tags:
+        return False
+    block.find_mmcif_category(category).erase()
+    if any(block.find_pair(t) is not None for t in tags):
+        raise ValueError(f"could not remove key-value {category} category")
+    new_loop = block.init_loop(category, [t[len(category):] for t in tags])
+    new_loop.add_row(values)
+    return True
+
+
 def normalize_cif(src, dst, policy: NormalizePolicy = NORMALIZE_ALL):
     """Write a normalized copy of `src` to `dst`; never touches `src`.
 
@@ -578,6 +604,7 @@ def normalize_cif(src, dst, policy: NormalizePolicy = NORMALIZE_ALL):
 
     doc = gemmi.cif.read(str(src))
     block = doc.sole_block()
+    struct_conn_looped = _pairs_to_loop(block, "_struct_conn.")
     loop = block.find_loop("_atom_site.id").get_loop()
     if loop is None:
         raise ValueError("no _atom_site loop")
@@ -590,6 +617,7 @@ def normalize_cif(src, dst, policy: NormalizePolicy = NORMALIZE_ALL):
         return tags.index(name) if name in tags else None
 
     report = NormalizeReport(rows_in=n, rows_out=n, element_changes={})
+    report.struct_conn_looped = struct_conn_looped
     dirty = False
     quotes = chr(34) + chr(39)
 
