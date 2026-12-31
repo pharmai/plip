@@ -11,9 +11,9 @@ import unittest
 from unittest.mock import patch
 
 from lxml import etree
-
 from plip.basic import config
 from plip.exchange.report import StructureReport
+from plip.test.helpers import xml_path, cif_path
 from plip.exchange.xml import PlipXML
 from plip.structure.preparation import PDBComplex
 
@@ -22,7 +22,7 @@ class XMLParserTest(unittest.TestCase):
     """Checks if the XML parser is working correctly"""
 
     def setUp(self) -> None:
-        self.px = PlipXML('./xml/1vsn.report.xml')
+        self.px = PlipXML(xml_path('1vsn.report.xml'))
         self.bsite = self.px.bsites['NFT:A:283']
         self.smiles = 'CC(C)CC(NC(c1ccc(cc1)c1ccc(cc1)S(N)(=O)=O)C(F)(F)F)C(=O)NCC=N'
 
@@ -168,7 +168,7 @@ class DirectMmcifXMLParserTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.multiple(config, **settings):
             pdb_complex = PDBComplex()
             pdb_complex.output_path = tmp  # the normalized copy is written here
-            pdb_complex.load_mmcif_openbabel('./cif/4YN3.cif')
+            pdb_complex.load_mmcif_openbabel(cif_path('4YN3.cif'))
             for ligand in pdb_complex.ligands:
                 pdb_complex.characterize_complex(ligand)
             report = StructureReport(pdb_complex, outputprefix="test_")
