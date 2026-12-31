@@ -1,5 +1,7 @@
 import unittest
 
+from plip.test.helpers import pdb_path
+
 from plip.basic import config
 from plip.basic.supplemental import euclidean3d, whichchain, whichresnumber
 from plip.structure.preparation import PDBComplex, PLInteraction
@@ -19,7 +21,7 @@ class StructureProcessingTestCase(unittest.TestCase):
         all_hydrogen_bonds = set()
         for i in range(1, 10):
             config.MODEL = i
-            interactions = characterize_complex('./pdb/2ndo.pdb', 'SFQ:A:201')
+            interactions = characterize_complex(pdb_path('2ndo.pdb'), 'SFQ:A:201')
             all_hbonds = interactions.hbonds_ldon + interactions.hbonds_pdon
             all_hydrogen_bonds.add(len(all_hbonds))
         # models contain from 0-2 hydrogen bonds
@@ -27,14 +29,14 @@ class StructureProcessingTestCase(unittest.TestCase):
 
     def test_nmr_invalid_model(self) -> None:
         config.MODEL = 11
-        interactions = characterize_complex('./pdb/2ndo.pdb', 'SFQ:A:201')
+        interactions = characterize_complex(pdb_path('2ndo.pdb'), 'SFQ:A:201')
         all_hbonds = interactions.hbonds_ldon + interactions.hbonds_pdon
         self.assertEqual(len(all_hbonds), 1)
 
     def test_binding_site_distances(self) -> None:
         """Compare the binding site with explicitly calculated atom distances."""
         config.MODEL = 1
-        interactions = characterize_complex('./pdb/1osn.pdb', 'BVP:A:500')
+        interactions = characterize_complex(pdb_path('1osn.pdb'), 'BVP:A:500')
         expected_min_dist = {}
         for atom in interactions.bindingsite.all_atoms:
             distance = min(euclidean3d(atom.coords, lig_atom.coords) for lig_atom in interactions.ligand.all_atoms)

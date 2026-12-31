@@ -1,5 +1,7 @@
 import unittest
 
+from plip.test.helpers import pdb_path
+
 from plip.structure.preparation import PDBComplex, PLInteraction
 from plip.structure.records import WaterBridge
 
@@ -25,13 +27,13 @@ def characterize_complex(pdb_file: str, binding_site_id: str) -> PLInteraction:
 class WaterBridgeTest(unittest.TestCase):
 
     def test_3ems(self) -> None:
-        interactions = characterize_complex('./pdb/3ems.pdb', 'ARG:A:131')
+        interactions = characterize_complex(pdb_path('3ems.pdb'), 'ARG:A:131')
         water_bridges = interactions.water_bridges
         self.assertEqual(len(water_bridges), 4)
 
     def test_1hpx_flap_water(self) -> None:
         """The flap water of HIV-1 protease bridges the inhibitor to Ile50 of both chains."""
-        interactions = characterize_complex('./pdb/1hpx.pdb', 'KNI:B:900')
+        interactions = characterize_complex(pdb_path('1hpx.pdb'), 'KNI:B:900')
         bridged_residues = {(wb.resnr, wb.reschain) for wb in interactions.water_bridges}
         self.assertTrue({(50, 'A'), (50, 'B')}.issubset(bridged_residues))
 

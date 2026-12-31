@@ -1,5 +1,13 @@
 Changelog
 ---------
+# 3.1.0b2
+* Vectorize the distance calculation for the binding site selection, thanks to @Sahil-Athalye (#219)
+* Extract the binding site refinement into a helper, thanks to @Sahil-Athalye (#224)
+* Do not detect esters and (hemi)acetals as carboxylates, thanks to @Supposeduck30 (#222)
+* Detect pi-cation interactions with more than one tertiary amine, thanks to @Egbertjing (#225)
+* Keep the second partner of a water that bridges two residues, thanks to @Claniel (#223)
+* fix_pdbline: do not convert ion NA/OS to PDBQT atom types, by @mestia (#220)
+
 # 3.1.0b1
 * Add experimental direct mmCIF input via Open Babel for small-molecule
   and peptide-chain interaction analysis.
