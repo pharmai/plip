@@ -5,6 +5,8 @@ import sys
 import tempfile
 import unittest
 
+from plip.test.helpers import pdb_path
+
 from plip.basic import config
 from plip.basic.remote import VisualizerData
 from plip.structure.preparation import PDBComplex
@@ -20,7 +22,7 @@ class VisualizationTest(unittest.TestCase):
 
     def test_visualization(self) -> None:
 
-        pdb_file = './pdb/2ndo.pdb'
+        pdb_file = pdb_path('2ndo.pdb')
         binding_site_id = 'SFQ:A:201'
         config.PYMOL = True
         config.MODEL = 2
