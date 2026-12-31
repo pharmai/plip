@@ -350,7 +350,12 @@ def _resolve(ref, index):
            ref.label_comp, ref.label_atom)
     hits = index.get(key, [])
     if ref.alt:
-        hits = [a for a in hits if a.label_alt == ref.alt]
+        named = [a for a in hits if a.label_alt == ref.alt]
+        # normalize_cif keeps one conformer per residue and clears its alt id,
+        # but it only rewrites loop-form _struct_conn. A single-row (key-value)
+        # _struct_conn still names the old conformer, so fall back to the
+        # atoms without an altloc.
+        hits = named or [a for a in hits if a.label_alt is None]
     return hits
 
 
