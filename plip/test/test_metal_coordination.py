@@ -7,6 +7,8 @@ test_metal_coordination.py - Unit Tests for Metal Coordination.
 
 import unittest
 
+from plip.test.helpers import pdb_path
+
 from plip.structure.preparation import PDBComplex
 
 
@@ -23,7 +25,7 @@ class MetalCoordinationTest(unittest.TestCase):
         """
 
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1rmd.pdb')
+        tmpmol.load_pdb(pdb_path('1rmd.pdb'))
         bsid = 'ZN:A:119'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -43,7 +45,7 @@ class MetalCoordinationTest(unittest.TestCase):
         """
 
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1rla.pdb')
+        tmpmol.load_pdb(pdb_path('1rla.pdb'))
         bsid = 'MN:A:500'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -64,7 +66,7 @@ class MetalCoordinationTest(unittest.TestCase):
         """
 
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1het.pdb')
+        tmpmol.load_pdb(pdb_path('1het.pdb'))
         bsid = 'ZN:A:401'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -83,7 +85,7 @@ class MetalCoordinationTest(unittest.TestCase):
         """
 
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1vfy.pdb')
+        tmpmol.load_pdb(pdb_path('1vfy.pdb'))
         bsid = 'ZN:A:300'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -102,7 +104,7 @@ class MetalCoordinationTest(unittest.TestCase):
         """
 
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/2pvb.pdb')
+        tmpmol.load_pdb(pdb_path('2pvb.pdb'))
         bsid = 'CA:A:110'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -118,7 +120,7 @@ class MetalCoordinationTest(unittest.TestCase):
         """
 
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/2q8q.pdb')
+        tmpmol.load_pdb(pdb_path('2q8q.pdb'))
         bsid = 'HEM:A:300'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:

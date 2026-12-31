@@ -1,5 +1,7 @@
 import unittest
 
+from plip.test.helpers import pdb_path
+
 from plip.basic import config
 from plip.structure.preparation import PDBComplex, PLInteraction
 
@@ -18,6 +20,6 @@ class SaltBridgeTest(unittest.TestCase):
         '''test salt bridge detection for nucleic acids as part of the receptor'''
 
         config.DNARECEPTOR = True
-        interactions = characterize_complex('./pdb/4yb0.pdb', 'C2E:R:102')
+        interactions = characterize_complex(pdb_path('4yb0.pdb'), 'C2E:R:102')
         salt_bridges = interactions.saltbridge_lneg + interactions.saltbridge_pneg
         self.assertTrue(len(salt_bridges) == 1)

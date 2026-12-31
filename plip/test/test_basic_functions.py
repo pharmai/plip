@@ -8,6 +8,8 @@ import random
 # Python Standard Library
 import unittest
 
+from plip.test.helpers import pdb_path
+
 import numpy
 
 from plip.basic.supplemental import euclidean3d, vector, vecangle, projection
@@ -37,7 +39,7 @@ class TestLigandSupport(unittest.TestCase):
     def test_dna_rna(self) -> None:
         """Test if DNA and RNA is correctly processed as ligands"""
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1tf6.pdb')
+        tmpmol.load_pdb(pdb_path('1tf6.pdb'))
         # DNA ligand four times consisting of 31 parts (composite)
         self.assertEqual([len(ligand.members) for ligand in tmpmol.ligands].count(31), 4)
         for ligset in [set((x[0] for x in ligand.members)) for ligand in tmpmol.ligands]:
@@ -47,7 +49,7 @@ class TestLigandSupport(unittest.TestCase):
 
     def test_composite_ligand_alternate_locations(self) -> None:
         pdb_complex = PDBComplex()
-        pdb_complex.load_pdb('./pdb/4gql.pdb')
+        pdb_complex.load_pdb(pdb_path('4gql.pdb'))
         for ligand in pdb_complex.ligands:
             pdb_complex.characterize_complex(ligand)
         self.assertEqual(len(pdb_complex.ligands[0].can_to_pdb), 53)
@@ -59,7 +61,7 @@ class TestMapping(unittest.TestCase):
     def test_ids(self) -> None:
         """Test if the atom IDs are correctly mapped from internal to original PDB."""
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1vsn.pdb')
+        tmpmol.load_pdb(pdb_path('1vsn.pdb'))
         bsid = 'NFT:A:283'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
