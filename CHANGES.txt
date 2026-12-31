@@ -1,6 +1,9 @@
 Changelog
 ---------
 # 3.1.0b2
+* Fix direct mmCIF metal complexes: oxygens named O/OXT of non-standard
+  (HETATM) residues, e.g. a fumarate carboxylate, were not considered as
+  metal-binding targets, unlike on the PDB route.
 * Fix mmCIF direct loading: entries with a single _struct_conn row and
   alternate locations (e.g. 7K4T, a disulfide with altlocs A-C) were
   refused with LINK_UNRESOLVED. normalize_cif keeps one conformer per
