@@ -7,6 +7,8 @@ test_literature_validated.py - Unit Tests for literature-validated cases.
 
 import unittest
 
+from plip.test.helpers import pdb_path
+
 from plip.structure.preparation import PDBComplex
 
 
@@ -22,7 +24,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Reference: Chakrabarti et al. Geometry of nonbonded interactions involving planar groups in proteins. (2007)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1eve.pdb')
+        tmpmol.load_pdb(pdb_path('1eve.pdb'))
         bsid = 'E20:A:2001'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -40,7 +42,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Reference: Chakrabarti et al. Geometry of nonbonded interactions involving planar groups in proteins. (2007)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1h2t.pdb')
+        tmpmol.load_pdb(pdb_path('1h2t.pdb'))
         bsid = 'GDP:Z:1151'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -61,7 +63,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Reference: Betzi et al. Discovery of a potential allosteric ligand binding site in CDK2 (2012)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/3pxf.pdb')
+        tmpmol.load_pdb(pdb_path('3pxf.pdb'))
         bsids = ['2AN:A:305', '2AN:A:304']
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) in bsids:
@@ -92,7 +94,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         from Sinorhizobium meliloti in the liganded and unliganded-closed states. (2008)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/2reg.pdb')
+        tmpmol.load_pdb(pdb_path('2reg.pdb'))
         bsid = 'CHT:A:1'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -110,7 +112,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Reference: Bird et al. Crystal structures of Varicella Zoster Virus Thyrimidine Kinase. (2003)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1osn.pdb')
+        tmpmol.load_pdb(pdb_path('1osn.pdb'))
         bsid = 'BVP:A:500'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -129,7 +131,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         has implications for antiviral therapy (2008)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/2w0s.pdb')
+        tmpmol.load_pdb(pdb_path('2w0s.pdb'))
         bsid = 'BVP:B:1207'  # Complex of BVDU with Magnesium Cofactor
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -153,7 +155,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Reference: Li et al. Identification of a potent and selective non-basic cathepsin K inhibitor. (2006)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1vsn.pdb')
+        tmpmol.load_pdb(pdb_path('1vsn.pdb'))
         bsid = 'NFT:A:283'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -168,7 +170,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Reference: De Moliner et al. Alternative binding modes of an inhibitor to two different kinases. (2003)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1p5e.pdb')
+        tmpmol.load_pdb(pdb_path('1p5e.pdb'))
         bsid = 'TBS:A:301'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -184,7 +186,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         acetylcholinesterase.. (1993)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1acj.pdb')
+        tmpmol.load_pdb(pdb_path('1acj.pdb'))
         bsid = 'THA:A:999'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -200,7 +202,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         glutamicum CgmR in Complex with Inducers and with an Operator. (2010)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/2zoz.pdb')
+        tmpmol.load_pdb(pdb_path('2zoz.pdb'))
         bsid = 'ET:B:184'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -221,7 +223,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         RNA editing ligase 1. (2004)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1xdn.pdb')
+        tmpmol.load_pdb(pdb_path('1xdn.pdb'))
         bsid = 'ATP:A:501'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -246,7 +248,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Reference: Peisach et al. Interaction of a Peptidomimetic Aminimide Inhibitor with Elastase. (1995)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1bma.pdb')
+        tmpmol.load_pdb(pdb_path('1bma.pdb'))
         bsid = '0QH:A:256'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -270,7 +272,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         and Their Prodrugs As Antimalarial Agents (2004)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/4rao.pdb')
+        tmpmol.load_pdb(pdb_path('4rao.pdb'))
         bsid = '3L7:B:301'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -291,7 +293,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Reference:  Bhattacharya et al. Structural basis of HIV-1 capsid recognition by PF74 and CPSF6(2014)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/4qnb.pdb')
+        tmpmol.load_pdb(pdb_path('4qnb.pdb'))
         bsid = '1B0:A:301'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -310,7 +312,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Reference:  Zaware et al. Structural basis of HIV-1 capsid recognition by PF74 and CPSF6(2014)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/4kya.pdb')
+        tmpmol.load_pdb(pdb_path('4kya.pdb'))
         bsid = '1UG:E:702'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -337,7 +339,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         implications for ligand binding and specificity(2002)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1n7g.pdb')
+        tmpmol.load_pdb(pdb_path('1n7g.pdb'))
         bsid = 'NDP:A:701'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -366,7 +368,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Reference:  Tsuhako et al. The design, synthesis, and biological evaluation of PIM kinase inhibitors.(2012)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/4alw.pdb')
+        tmpmol.load_pdb(pdb_path('4alw.pdb'))
         bsid = 'HY7:A:1308'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -385,7 +387,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         for TMAO.(2013)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/3o1h.pdb')
+        tmpmol.load_pdb(pdb_path('3o1h.pdb'))
         bsid = 'TMO:B:1'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -404,7 +406,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Reference:  Shikha et al. Mechanism of mismatch recognition revealed by human MutSβ bound to unpaired DNA loops.(2012)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/3thy.pdb')
+        tmpmol.load_pdb(pdb_path('3thy.pdb'))
         bsid = 'ADP:A:935'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -422,7 +424,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Reference:  Ash et al. The structure of an N11A mutant of the G-protein domain of FeoB.(2011)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/3tah.pdb')
+        tmpmol.load_pdb(pdb_path('3tah.pdb'))
         bsid = 'BGO:A:300'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -442,7 +444,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         kinase CK2 inhibitors in clinical trials for the treatment of cancer (2011).
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/3r0t.pdb')
+        tmpmol.load_pdb(pdb_path('3r0t.pdb'))
         bsid = 'FU9:A:338'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -470,7 +472,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Redox Potentials of DesulfoVibrio Vulgaris Flavodoxin.(2002)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1aku.pdb')
+        tmpmol.load_pdb(pdb_path('1aku.pdb'))
         bsid = 'FMN:A:150'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -496,7 +498,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         673, a potent inhibitor derived from dihydropyridophthalazinone.(2014)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/4pjt.pdb')
+        tmpmol.load_pdb(pdb_path('4pjt.pdb'))
         bsid = '2YQ:D:1104'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -514,7 +516,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Reference:  Presnell et al. Oxyanion-Mediated Inhibition of Serine Proteases.(1998)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1bju.pdb')
+        tmpmol.load_pdb(pdb_path('1bju.pdb'))
         bsid = 'GP6:A:910'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -544,7 +546,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Reference:  Wilcken et al. Halogen-Enriched Fragment Libraries as Leads for Drug Rescue of Mutant p53.(2012)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/4agl.pdb')
+        tmpmol.load_pdb(pdb_path('4agl.pdb'))
         bsid = 'P84:A:400'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -566,7 +568,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         Pathway.(2007)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/2efj.pdb')
+        tmpmol.load_pdb(pdb_path('2efj.pdb'))
         bsid = '37T:A:502'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -586,7 +588,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         inhibitor.(2006)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/2iuz.pdb')
+        tmpmol.load_pdb(pdb_path('2iuz.pdb'))
         bsid = 'D1H:A:1440'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -612,7 +614,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         phosphodiesterase type 5 (PDE5) inhibitors.(2011)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/3shy.pdb')
+        tmpmol.load_pdb(pdb_path('3shy.pdb'))
         bsid = '5FO:A:1'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -637,7 +639,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         substrate recognition site constructed by rearrangement of hydrogen bond network..(1998)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1ay8.pdb')
+        tmpmol.load_pdb(pdb_path('1ay8.pdb'))
         bsid = 'PLP:A:413'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -659,7 +661,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         evolutionary path selected by the Lewis epitope..(2014)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/4rdl.pdb')
+        tmpmol.load_pdb(pdb_path('4rdl.pdb'))
         bsid = 'FUC:A:601'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -685,7 +687,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         with CGP 53820, a novel pseudosymmetric inhibitor (1995)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1hii.pdb')
+        tmpmol.load_pdb(pdb_path('1hii.pdb'))
         bsid = 'C20:B:101'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -706,7 +708,7 @@ class LiteratureValidatedTest(unittest.TestCase):
          Diol Inhibitors of HIV-1 Protease (1994)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1hvi.pdb')
+        tmpmol.load_pdb(pdb_path('1hvi.pdb'))
         bsid = 'A77:A:800'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -729,7 +731,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         melanoma (2010)
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/3og7.pdb')
+        tmpmol.load_pdb(pdb_path('3og7.pdb'))
         bsid = '032:A:1'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:
@@ -750,7 +752,7 @@ class LiteratureValidatedTest(unittest.TestCase):
         For residues in the B chain, the offset is -100 (e.g. Ile 50B in the PDB structure is Ile 150 in the paper).
         """
         tmpmol = PDBComplex()
-        tmpmol.load_pdb('./pdb/1hpx.pdb')
+        tmpmol.load_pdb(pdb_path('1hpx.pdb'))
         bsid = 'KNI:B:900'
         for ligand in tmpmol.ligands:
             if ':'.join([ligand.hetid, ligand.chain, str(ligand.position)]) == bsid:

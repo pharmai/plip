@@ -1,5 +1,7 @@
 import unittest
 
+from plip.test.helpers import pdb_path
+
 from plip.basic import config
 from plip.structure.preparation import PDBComplex, PLInteraction
 from unittest.mock import patch
@@ -19,20 +21,20 @@ class HydrogenBondTestCase(unittest.TestCase):
     def test_4dst_nondeterministic_protonation(self) -> None:
         config.NOHYDRO = False
         for i in range(0, 10):
-            interactions = characterize_complex('./pdb/4dst.pdb', 'GCP:A:202')
+            interactions = characterize_complex(pdb_path('4dst.pdb'), 'GCP:A:202')
             all_hbonds = interactions.hbonds_ldon + interactions.hbonds_pdon
             self.assertTrue(len(all_hbonds) == 16 or len(all_hbonds) == 17)
 
     def test_4dst_deterministic_protonation(self) -> None:
         config.NOHYDRO = True
         for i in range(0, 10):
-            interactions = characterize_complex('./pdb/4dst_protonated.pdb', 'GCP:A:202')
+            interactions = characterize_complex(pdb_path('4dst_protonated.pdb'), 'GCP:A:202')
             all_hbonds = interactions.hbonds_ldon + interactions.hbonds_pdon
             self.assertTrue(len(all_hbonds) == 16)
 
     def test_no_protonation_uses_existing_hydrogens(self) -> None:
         """NOHYDRO skips adding hydrogens; existing ones remain usable."""
-        fixture = './pdb/1x0n_state_1.pdb'
+        fixture = pdb_path('1x0n_state_1.pdb')
 
         # Record coordinates of explicit input hydrogens.
         with open(fixture) as pdb:
