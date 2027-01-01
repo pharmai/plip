@@ -78,12 +78,6 @@ _MMCIF_METAL_SIDECHAIN_ATOMS = {
     "CYS": frozenset(("SG",)),
 }
 
-_STANDARD_AMINO_ACIDS = frozenset((
-    "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY",
-    "HIS", "ILE", "LEU", "LYS", "MET", "PHE", "PRO", "SER",
-    "THR", "TRP", "TYR", "VAL",
-))
-
 
 def _is_metal_sidechain_atom(residue, atom, direct_cif):
     if not direct_cif:
@@ -96,12 +90,11 @@ def _is_metal_sidechain_atom(residue, atom, direct_cif):
 def _is_metal_mainchain_atom(residue, atom, direct_cif):
     if not direct_cif:
         return residue.GetAtomProperty(atom, 2)
-    name = residue.GetName().strip().upper()
     atom_name = residue.GetAtomID(atom).strip().upper()
-    return (
-        name in _STANDARD_AMINO_ACIDS
-        and atom_name in ("O", "OXT")
-    )
+    # As on the PDB route, any non-water residue's O/OXT counts, e.g. the
+    # carboxylate oxygen of a HETATM ligand coordinating a metal.
+    # find_metal_binding() already excludes HOH.
+    return atom_name in ("O", "OXT")
 
 
 def _is_nucleic_phosphate_atom(residue, atom, direct_cif):
@@ -1978,7 +1971,7 @@ class PDBComplex:
         elif num_ligs > 1:
             logger.info(f'analyzing {num_ligs} ligands')
         else:
-            logger.info(f'structure contains no ligands')
+            logger.info('structure contains no ligands')
 
         if as_string or pdbparser.pdb_file_was_corrected:
             self.sourcefiles['pdbstring'] = self.corrected_pdb
