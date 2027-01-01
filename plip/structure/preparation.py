@@ -142,9 +142,10 @@ class PDBParser:
                         corrected_pdb += ''.join(model_dict[config.MODEL])
                         corrected_lines += model_dict[config.MODEL]
                 except KeyError:
-                    corrected_pdb = ''.join(model_dict[1])
+                    # Keep the records before the first model (LINK, MODRES) as for a valid model
+                    corrected_lines = model_dict[0] + model_dict[1]
+                    corrected_pdb = ''.join(corrected_lines)
                     self.pdb_file_was_corrected = True
-                    corrected_lines = model_dict[1]
                     config.MODEL = 1
                     logger.warning('invalid model number specified, using first model instead')
             else:
