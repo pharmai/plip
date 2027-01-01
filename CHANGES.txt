@@ -1,10 +1,12 @@
 Changelog
 ---------
 # 3.1.0b2
+* Fix reStructuredText table parsing by separating section titles from
+  table borders with a blank line. Add regression tests. Fixes #139, thanks to @dylanpulver (#241)
 * Fix pi-stacking of exactly parallel aromatic rings: vecangle could
   return nan (cosine rounded past 1) or exactly 0, and pistacking dropped
   both. The cosine is now clipped to [-1, 1] and angles of 0 are accepted, thanks to @ardazeybek-dev (#228)
-* Make tests independent of the working directory
+* Make tests independent of the working directory, by @mestia
 * Vectorize the distance calculation for the binding site selection, thanks to @Sahil-Athalye (#219)
 * Extract the binding site refinement into a helper, thanks to @Sahil-Athalye (#224)
 * Do not detect esters and (hemi)acetals as carboxylates, thanks to @Supposeduck30 (#222)
