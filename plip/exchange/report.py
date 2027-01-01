@@ -429,7 +429,7 @@ class BindingSiteReport:
             interaction_information = sorted(interaction_information, key=itemgetter(0, 2, -2))
             if not len(interaction_information) == 0:
 
-                txt.append('\n**%s**' % iname)
+                txt.append('\n**%s**\n' % iname)  # rST needs a blank line before the table
                 table = [features, ]
                 for single_contact in interaction_information:
                     values = []
