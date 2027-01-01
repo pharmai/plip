@@ -33,6 +33,25 @@ class StructureProcessingTestCase(unittest.TestCase):
         all_hbonds = interactions.hbonds_ldon + interactions.hbonds_pdon
         self.assertEqual(len(all_hbonds), 1)
 
+    def test_invalid_model_keeps_header_records(self) -> None:
+        """The fallback to model 1 still reads LINK and MODRES records."""
+        with open(pdb_path('1xdn.pdb')) as f:
+            lines = f.readlines()
+        first = next(i for i, line in enumerate(lines) if line.startswith(('ATOM', 'HETATM')))
+        last = max(i for i, line in enumerate(lines) if line.startswith(('ATOM', 'HETATM', 'TER')))
+        pdb = ''.join(lines[:first] + ['MODEL        1\n'] + lines[first:last + 1] + ['ENDMDL\n'] + lines[last + 1:])
+        ligands = {}
+        try:
+            for model in (1, 2):
+                config.MODEL = model
+                pdb_complex = PDBComplex()
+                pdb_complex.load_pdb(pdb, as_string=True)
+                ligands[model] = sorted(ligand.longname for ligand in pdb_complex.ligands)
+        finally:
+            config.MODEL = 1
+        self.assertEqual(ligands[1], ['ATP-MG'])
+        self.assertEqual(ligands[2], ligands[1])
+
     def test_binding_site_distances(self) -> None:
         """Compare the binding site with explicitly calculated atom distances."""
         config.MODEL = 1
